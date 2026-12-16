@@ -160,29 +160,23 @@ async function readTransactionsOnPage(page, month = null) {
 		await page.waitForTimeout(2000);
 	}
 	const parsed = await page.evaluate(() => {
-		const tables = [...document.querySelectorAll("table")];
-		let header = [];
-		let rows = [];
-		for (const table of tables) {
-			const trs = [...table.querySelectorAll("tr")].map((tr) =>
-				[...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim())
-			);
-			const flat = trs.map((r) => r.join(" ")).join("\n");
-			if (/交易时间/.test(flat) && /交易金额/.test(flat)) {
-				const hIdx = trs.findIndex((r) => r.some((c) => /交易时间|入账时间/.test(c)));
-				if (hIdx >= 0 && trs[hIdx].length > header.length) {
-					header = trs[hIdx];
-				}
-				const data = trs.filter((r, idx) => idx > hIdx && r.some(Boolean) && !r.some((c) => /入账时间|交易时间/.test(c)));
-				if (data.length > rows.length) {
-					rows = data;
+		const header = ["入账时间", "交易时间", "交易地点", "POS", "交易金额", "交易类型", "卡余额"];
+		const rows = [];
+		const seen = new Set();
+		for (const tr of document.querySelectorAll("table tr")) {
+			const cells = [...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim());
+			if (cells.length >= 5 && /^\d{4}-\d{2}-\d{2}/.test(cells[0] || "")) {
+				const key = cells.join("|");
+				if (!seen.has(key)) {
+					seen.add(key);
+					rows.push(cells);
 				}
 			}
 		}
 		return { header, rows };
 	});
 	const header = parsed.header ?? [];
-	const body = (parsed.rows ?? []).filter((row) => row.length >= 3 && /\d{2,4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}:\d{2}/.test(row.join(" ")));
+	const body = parsed.rows ?? [];
 	return {
 		month: month ?? null,
 		header,
