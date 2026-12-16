@@ -136,10 +136,8 @@ async function readBalanceOnPage(page) {
 }
 
 async function readTransactionsOnPage(page, month = null) {
-	if (!page.url().includes("/ppage/service")) {
-		await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
-		await page.waitForTimeout(2000);
-	}
+	await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
+	await page.waitForTimeout(1800);
 	const tab = await firstMatch(page, [
 		':text("消费查询")',
 		':text("消费流水")',
@@ -154,12 +152,12 @@ async function readTransactionsOnPage(page, month = null) {
 	const rangeBtn = await firstMatch(page, [':text("最近一个月")', ':text("最近一周")']);
 	if (rangeBtn) {
 		await rangeBtn.click({ timeout: 5000 }).catch(() => {});
-		await page.waitForTimeout(500);
-		const queryBtn = await firstMatch(page, ['button:has-text("查询")', 'a:has-text("查询")', 'input[value="查询"]', ':text-is("查询")']);
+		await page.waitForTimeout(600);
+		const queryBtn = await firstMatch(page, [':text-is("查询")', 'input[value="查询"]', 'a:text-is("查询")', 'button:text-is("查询")']);
 		if (queryBtn) {
 			await queryBtn.click({ timeout: 5000 }).catch(() => {});
 		}
-		await page.waitForTimeout(1800);
+		await page.waitForTimeout(2000);
 	}
 	const parsed = await page.evaluate(() => {
 		const tables = [...document.querySelectorAll("table")];
