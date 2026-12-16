@@ -1,0 +1,12 @@
+{
+  "name": "study-hub",
+  "displayName": "学习工作台",
+  "description": "同济校园日常（课表/Canvas/图书馆/一卡通/48+书签）与 Documents 文件管家、多工具工作学习流一体化侧栏面板。",
+  "version": "2.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开学习工作台查看今日课表、Canvas DDL 与学习目录",
+    "查一下我近期的 Canvas 作业和嘉定图书馆空位",
+    "打开学习工作台把当前课程资料打包准备上传 NotebookLM"
+  ]
+}

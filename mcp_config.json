@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "hub": {
+      "command": "python3",
+      "args": ["${PLUGIN_ROOT}/bin/study_hub_mcp.py"]
+    }
+  }
+}

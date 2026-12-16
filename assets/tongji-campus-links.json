@@ -1,0 +1,721 @@
+{
+  "title": "同济校园助手 · 网站链接包",
+  "generatedAt": "2026-12-16",
+  "sources": {
+    "note": "同济校园常用网址清单，可在面板内增删与置顶"
+  },
+  "counts": {
+    "uniqueUrls": 48,
+    "pluginShortcutUrls": 39,
+    "extraSkillUrls": 9
+  },
+  "auth": {
+    "name": "同济大学统一认证",
+    "url": "https://iam.tongji.edu.cn",
+    "note": "所有校内系统共用统一认证；本机 Chrome 可见窗口微信扫码后一次通行 Canvas、1 系统、图书馆、一卡通、空间预约。本包只整理链接，不含登录态、cookie 或 token。"
+  },
+  "categories": [
+    {
+      "id": "teaching",
+      "title": "教务与校内课",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "1系统",
+          "description": "教学一体化：选课、成绩、培养计划",
+          "url": "https://1.tongji.edu.cn"
+        },
+        {
+          "name": "Canvas",
+          "description": "课程作业、课件与提交状态",
+          "url": "https://canvas.tongji.edu.cn",
+          "keywords": "canvas lms 作业 课程 提交"
+        },
+        {
+          "name": "智慧教学媒体",
+          "description": "看录课与课件（look）",
+          "url": "https://look.tongji.edu.cn"
+        },
+        {
+          "name": "物理实验教学中心",
+          "description": "大物实验选课、讲义与成绩",
+          "url": "https://mphylab.tongji.edu.cn/page/home/index"
+        },
+        {
+          "name": "全自动大物实验",
+          "description": "输入数据生成实验报告 PDF",
+          "url": "https://lab.tongji.sh",
+          "keywords": "lab 大物 大雾 物理实验 报告 typst 不确定度"
+        },
+        {
+          "name": "ilab 虚拟实验",
+          "description": "虚拟实验平台",
+          "url": "https://www.ilab-x.com/"
+        }
+      ]
+    },
+    {
+      "id": "exam",
+      "title": "考试与语言",
+      "note": "报名与成绩查询入口",
+      "items": [
+        {
+          "name": "四六级报名",
+          "description": "CET 报名与准考证打印",
+          "url": "https://cet-bm.neea.edu.cn/",
+          "keywords": "cet 四六级 四级 六级 英语 报名 准考证"
+        },
+        {
+          "name": "四六级成绩查询",
+          "description": "CET 成绩与成绩单",
+          "url": "https://cet.neea.edu.cn/",
+          "keywords": "cet 四六级 四级 六级 成绩 分数"
+        },
+        {
+          "name": "国家普通话水平测试",
+          "description": "报名与证书查询",
+          "url": "https://bm.cltt.org/",
+          "keywords": "普通话 二甲 证书 报名 测试"
+        }
+      ]
+    },
+    {
+      "id": "mooc",
+      "title": "在线课程平台",
+      "note": "校外平台，账号多为学校统一导入",
+      "items": [
+        {
+          "name": "学习通",
+          "description": "超星：课程资料、作业、签到",
+          "url": "https://i.chaoxing.com/base?ws=1"
+        },
+        {
+          "name": "中国大学 MOOC",
+          "description": "icourse163：慕课课程与测验",
+          "url": "https://www.icourse163.org/home.htm"
+        },
+        {
+          "name": "智慧树",
+          "description": "在线课程、见面课与作业",
+          "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center"
+        },
+        {
+          "name": "NeoSchool",
+          "description": "国际化课程：直播授课、作业提交与回放",
+          "url": "https://www.neoschool.com",
+          "keywords": "neoschool neoscholar 国际化 拔尖 科研训练 直播 回放 全英文 教授"
+        },
+        {
+          "name": "FiF 智慧教学平台",
+          "description": "外语课程：听说训练、作业与在线测试",
+          "url": "https://www.fifedu.com/",
+          "keywords": "fif fifedu 外研 外研社 外研讯飞 大学英语 听说 口语 听力 测试 视听说"
+        }
+      ]
+    },
+    {
+      "id": "campus",
+      "title": "校园服务",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "图书馆",
+          "description": "馆藏检索、数据库、座位预约",
+          "url": "https://www.lib.tongji.edu.cn"
+        },
+        {
+          "name": "图书馆空间预约",
+          "description": "研习室、讨论间预约",
+          "url": "https://space.tongji.edu.cn/h5/#/home"
+        },
+        {
+          "name": "体育场馆预约",
+          "description": "羽毛球、乒乓球等场地",
+          "url": "https://stadium.tongji.edu.cn"
+        },
+        {
+          "name": "一网通办",
+          "description": "奖学金、助学金、勤工助学",
+          "url": "https://myportal.tongji.edu.cn"
+        },
+        {
+          "name": "创新创业平台",
+          "description": "SITP 项目申报与管理",
+          "url": "https://cxcy.tongji.edu.cn/pt/System/Home/Index"
+        },
+        {
+          "name": "人工智能服务平台",
+          "description": "校级 AI 平台：对话与体验",
+          "url": "https://agi.tongji.edu.cn/experience/chat",
+          "keywords": "agi ai 人工智能 chat 对话 大模型"
+        },
+        {
+          "name": "同济邮箱",
+          "description": "教育邮箱网页版",
+          "url": "https://mail.tongji.edu.cn/"
+        },
+        {
+          "name": "同济云盘",
+          "description": "云盘服务",
+          "url": "https://yunpan.tongji.edu.cn/"
+        },
+        {
+          "name": "同济大学统一认证",
+          "description": "校内所有系统的统一登录总入口",
+          "url": "https://iam.tongji.edu.cn"
+        },
+        {
+          "name": "一卡通",
+          "description": "校园卡余额、流水与挂失服务",
+          "url": "https://yikatong.tongji.edu.cn/"
+        }
+      ]
+    },
+    {
+      "id": "life",
+      "title": "缴费与生活",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "财务处缴费",
+          "description": "学费、住宿费及其他费用",
+          "url": "https://paycwc.tongji.edu.cn/payment/"
+        },
+        {
+          "name": "宿舍购电",
+          "description": "查电费余额、充值",
+          "url": "http://goudian.tongji.edu.cn/"
+        },
+        {
+          "name": "后勤报修",
+          "description": "报修、宽带、投诉",
+          "url": "https://tjhq.tongji.edu.cn"
+        }
+      ]
+    },
+    {
+      "id": "academic",
+      "title": "学术资源",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "中国知网",
+          "description": "中文期刊与学位论文",
+          "url": "https://www.cnki.net"
+        },
+        {
+          "name": "Web of Science",
+          "description": "英文引文数据库",
+          "url": "https://www.webofscience.com"
+        },
+        {
+          "name": "万方数据",
+          "description": "中文文献库",
+          "url": "https://www.wanfangdata.com.cn"
+        },
+        {
+          "name": "Google Scholar",
+          "description": "英文文献检索",
+          "url": "https://scholar.google.com"
+        },
+        {
+          "name": "Semantic Scholar",
+          "description": "AI 辅助论文检索",
+          "url": "https://www.semanticscholar.org"
+        },
+        {
+          "name": "数学外卖",
+          "description": "数院资料站：讲义、真题、经验",
+          "url": "https://tongjimath.github.io"
+        }
+      ]
+    },
+    {
+      "id": "career",
+      "title": "升学与就业",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "学信网",
+          "description": "学籍学历查询、在线验证报告",
+          "url": "https://www.chsi.com.cn"
+        },
+        {
+          "name": "职业规划大赛",
+          "description": "全国大学生职业规划大赛报名",
+          "url": "https://zgs.chsi.com.cn/center/enterprise/signup"
+        }
+      ]
+    },
+    {
+      "id": "course",
+      "title": "选课与规划",
+      "note": "第三方站点，请勿在此输入统一认证密码",
+      "thirdParty": true,
+      "items": [
+        {
+          "name": "YOURTJ 选课社区",
+          "description": "匿名选课评价",
+          "url": "https://xk.yourtj.de/"
+        },
+        {
+          "name": "YourTJ 论坛",
+          "description": "选课、课程、校园话题讨论",
+          "url": "https://f.yourtj.de"
+        },
+        {
+          "name": "通济 选课系统",
+          "description": "课程筛选工具",
+          "url": "https://course.f1justin.com/"
+        },
+        {
+          "name": "同济排课助手",
+          "description": "模拟选课流程",
+          "url": "https://xk.xialing.icu/"
+        }
+      ]
+    }
+  ],
+  "integratedSites": [
+    {
+      "id": "iam",
+      "name": "统一认证",
+      "url": "https://iam.tongji.edu.cn",
+      "purpose": "所有校内系统的统一登录入口",
+      "auth": "本机 Chrome 可见窗口微信扫码",
+      "skillCommands": [
+        "auth login",
+        "auth status",
+        "auth logout"
+      ]
+    },
+    {
+      "id": "education",
+      "name": "1系统（教务）",
+      "url": "https://1.tongji.edu.cn",
+      "purpose": "公告、当前学期、本科课表；成绩与培养方案页面",
+      "loginUrl": "https://1.tongji.edu.cn/api/ssoservice/system/loginIn",
+      "auth": "X-Token（sessionStorage.sessionid）",
+      "extraLinks": [
+        {
+          "name": "成绩查询",
+          "url": "https://1.tongji.edu.cn/myScoreQuery"
+        },
+        {
+          "name": "培养方案 / 学分缺口",
+          "url": "https://1.tongji.edu.cn/myCultureScheme"
+        },
+        {
+          "name": "消息中心",
+          "url": "https://1.tongji.edu.cn/messageCenter?id={id}"
+        }
+      ],
+      "skillCommands": [
+        "education notices",
+        "education timetable"
+      ]
+    },
+    {
+      "id": "canvas",
+      "name": "Canvas",
+      "url": "https://canvas.tongji.edu.cn",
+      "purpose": "课程、作业、课件与提交状态",
+      "loginUrl": "https://canvas.tongji.edu.cn/login",
+      "auth": "cookie（_normandy_session / _legacy_normandy_session）",
+      "skillCommands": [
+        "canvas courses",
+        "canvas assignments",
+        "canvas upcoming"
+      ]
+    },
+    {
+      "id": "library",
+      "name": "图书馆",
+      "url": "https://www.lib.tongji.edu.cn",
+      "purpose": "馆藏检索、数据库、座位预约",
+      "retrievalUrl": "https://webpac.tongji.edu.cn",
+      "oauthUrl": "https://webpac1.tongji.edu.cn/OAuth2/tongji/init?isLogout=0&refer=https://webpac.tongji.edu.cn/find/sso/login/tongji/0",
+      "auth": "检索、书目详情、馆藏单册公开；借阅需 jwt + jwtHeader（sessionStorage）",
+      "skillCommands": [
+        "library search",
+        "library item",
+        "library holdings",
+        "library loans"
+      ]
+    },
+    {
+      "id": "space",
+      "name": "图书馆空间预约",
+      "url": "https://space.tongji.edu.cn/h5/#/home",
+      "purpose": "研习室、讨论间、座位空位",
+      "auth": "sessionStorage.token；请求头 authorization: bearer<token>（无空格）",
+      "note": "必须开浏览器获取 token",
+      "skillCommands": [
+        "seats free"
+      ]
+    },
+    {
+      "id": "card",
+      "name": "一卡通",
+      "url": "https://yikatong.tongji.edu.cn/",
+      "purpose": "余额与消费流水",
+      "serviceUrl": "https://yikatong.tongji.edu.cn/ppage/service",
+      "auth": "浏览器登录态；必须开浏览器",
+      "skillCommands": [
+        "card balance",
+        "card transactions"
+      ]
+    },
+    {
+      "id": "chaoxing",
+      "name": "学习通",
+      "url": "https://i.chaoxing.com/base?ws=1",
+      "purpose": "课程资料、作业、签到；插件待办数据源",
+      "auth": "第三方登录；插件用浏览器窗口登录（cookie 判定避开 passport/login）"
+    },
+    {
+      "id": "mooc",
+      "name": "中国大学 MOOC",
+      "url": "https://www.icourse163.org/home.htm",
+      "purpose": "慕课课程与测验；插件待办数据源",
+      "auth": "第三方登录；cookie NTES_YD_SESS / STUDY_INFO"
+    },
+    {
+      "id": "zhihuishu",
+      "name": "智慧树",
+      "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center",
+      "purpose": "在线课程、见面课与作业；插件待办数据源",
+      "extraUrl": "https://hike-teaching-center.polymas.com/stu-hike/studyTask",
+      "auth": "第三方登录；cookie polymas-token / hike-polymas-identity"
+    }
+  ],
+  "extraLinks": [],
+  "electronicTranscript": {
+    "name": "电子成绩单",
+    "status": "no-fixed-url",
+    "note": "原插件里「电子成绩单」是一张开指令的查询卡，没有固定链接；技能说明只写「可用于定位官方电子成绩单、一网通办、体育场馆预约等校内入口」，未给出成绩单直链。本包不臆造 URL，可由平台内搜索或一网通办定位。"
+  },
+  "notes": [
+    "插件快捷入口共 39 条 URL，来自 lib/client.js：QUERIES 中带 url 的 2 张卡 + SECTIONS 8 个分类共 37 条。",
+    "技能额外提供 9 条登录/子页面链接，见 extraLinks，均不在插件快捷入口中。",
+    "插件的 5 个数据源（Canvas、1系统、学习通、MOOC、智慧树）都已包含在快捷入口里，不另计。",
+    "选课与规划分类为第三方站点（yourtj.de、f1justin.com、xialing.icu），请勿输入统一认证密码。",
+    "1系统用 X-Token（sessionStorage.sessionid）；图书馆借阅用 jwt + jwtHeader；座位用 sessionStorage.token 且 authorization 头为 bearer<token>（无空格）。",
+    "一卡通和座位空位没有可直接调用的公开接口，需要浏览器；图书馆检索无需登录。",
+    "本包只整理链接，不包含登录态、cookie、token 或任何账号信息。"
+  ],
+  "uniqueLinks": [
+    {
+      "name": "1系统",
+      "url": "https://1.tongji.edu.cn",
+      "description": "教学一体化：选课、成绩、培养计划",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "Canvas",
+      "url": "https://canvas.tongji.edu.cn",
+      "description": "课程作业、课件与提交状态",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": "canvas lms 作业 课程 提交"
+    },
+    {
+      "name": "智慧教学媒体",
+      "url": "https://look.tongji.edu.cn",
+      "description": "看录课与课件（look）",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "物理实验教学中心",
+      "url": "https://mphylab.tongji.edu.cn/page/home/index",
+      "description": "大物实验选课、讲义与成绩",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "全自动大物实验",
+      "url": "https://lab.tongji.sh",
+      "description": "输入数据生成实验报告 PDF",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": "lab 大物 大雾 物理实验 报告 typst 不确定度"
+    },
+    {
+      "name": "ilab 虚拟实验",
+      "url": "https://www.ilab-x.com/",
+      "description": "虚拟实验平台",
+      "group": "教务与校内课",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "四六级报名",
+      "url": "https://cet-bm.neea.edu.cn/",
+      "description": "CET 报名与准考证打印",
+      "group": "考试与语言",
+      "kind": "插件快捷入口",
+      "keywords": "cet 四六级 四级 六级 英语 报名 准考证"
+    },
+    {
+      "name": "四六级成绩查询",
+      "url": "https://cet.neea.edu.cn/",
+      "description": "CET 成绩与成绩单",
+      "group": "考试与语言",
+      "kind": "插件快捷入口",
+      "keywords": "cet 四六级 四级 六级 成绩 分数"
+    },
+    {
+      "name": "国家普通话水平测试",
+      "url": "https://bm.cltt.org/",
+      "description": "报名与证书查询",
+      "group": "考试与语言",
+      "kind": "插件快捷入口",
+      "keywords": "普通话 二甲 证书 报名 测试"
+    },
+    {
+      "name": "学习通",
+      "url": "https://i.chaoxing.com/base?ws=1",
+      "description": "超星：课程资料、作业、签到",
+      "group": "在线课程平台",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "中国大学 MOOC",
+      "url": "https://www.icourse163.org/home.htm",
+      "description": "icourse163：慕课课程与测验",
+      "group": "在线课程平台",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "智慧树",
+      "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center",
+      "description": "在线课程、见面课与作业",
+      "group": "在线课程平台",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "NeoSchool",
+      "url": "https://www.neoschool.com",
+      "description": "国际化课程：直播授课、作业提交与回放",
+      "group": "在线课程平台",
+      "kind": "插件快捷入口",
+      "keywords": "neoschool neoscholar 国际化 拔尖 科研训练 直播 回放 全英文 教授"
+    },
+    {
+      "name": "FiF 智慧教学平台",
+      "url": "https://www.fifedu.com/",
+      "description": "外语课程：听说训练、作业与在线测试",
+      "group": "在线课程平台",
+      "kind": "插件快捷入口",
+      "keywords": "fif fifedu 外研 外研社 外研讯飞 大学英语 听说 口语 听力 测试 视听说"
+    },
+    {
+      "name": "图书馆",
+      "url": "https://www.lib.tongji.edu.cn",
+      "description": "馆藏检索、数据库、座位预约",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "图书馆空间预约",
+      "url": "https://space.tongji.edu.cn/h5/#/home",
+      "description": "研习室、讨论间预约",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "体育场馆预约",
+      "url": "https://stadium.tongji.edu.cn",
+      "description": "羽毛球、乒乓球等场地",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "一网通办",
+      "url": "https://myportal.tongji.edu.cn",
+      "description": "奖学金、助学金、勤工助学",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "创新创业平台",
+      "url": "https://cxcy.tongji.edu.cn/pt/System/Home/Index",
+      "description": "SITP 项目申报与管理",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "人工智能服务平台",
+      "url": "https://agi.tongji.edu.cn/experience/chat",
+      "description": "校级 AI 平台：对话与体验",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": "agi ai 人工智能 chat 对话 大模型"
+    },
+    {
+      "name": "同济邮箱",
+      "url": "https://mail.tongji.edu.cn/",
+      "description": "教育邮箱网页版",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "同济云盘",
+      "url": "https://yunpan.tongji.edu.cn/",
+      "description": "云盘服务",
+      "group": "校园服务",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "财务处缴费",
+      "url": "https://paycwc.tongji.edu.cn/payment/",
+      "description": "学费、住宿费及其他费用",
+      "group": "缴费与生活",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "宿舍购电",
+      "url": "http://goudian.tongji.edu.cn/",
+      "description": "查电费余额、充值",
+      "group": "缴费与生活",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "后勤报修",
+      "url": "https://tjhq.tongji.edu.cn",
+      "description": "报修、宽带、投诉",
+      "group": "缴费与生活",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "中国知网",
+      "url": "https://www.cnki.net",
+      "description": "中文期刊与学位论文",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "Web of Science",
+      "url": "https://www.webofscience.com",
+      "description": "英文引文数据库",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "万方数据",
+      "url": "https://www.wanfangdata.com.cn",
+      "description": "中文文献库",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "Google Scholar",
+      "url": "https://scholar.google.com",
+      "description": "英文文献检索",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "Semantic Scholar",
+      "url": "https://www.semanticscholar.org",
+      "description": "AI 辅助论文检索",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "数学外卖",
+      "url": "https://tongjimath.github.io",
+      "description": "数院资料站：讲义、真题、经验",
+      "group": "学术资源",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "学信网",
+      "url": "https://www.chsi.com.cn",
+      "description": "学籍学历查询、在线验证报告",
+      "group": "升学与就业",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "职业规划大赛",
+      "url": "https://zgs.chsi.com.cn/center/enterprise/signup",
+      "description": "全国大学生职业规划大赛报名",
+      "group": "升学与就业",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "YOURTJ 选课社区",
+      "url": "https://xk.yourtj.de/",
+      "description": "匿名选课评价",
+      "group": "选课与规划",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "YourTJ 论坛",
+      "url": "https://f.yourtj.de",
+      "description": "选课、课程、校园话题讨论",
+      "group": "选课与规划",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "通济 选课系统",
+      "url": "https://course.f1justin.com/",
+      "description": "课程筛选工具",
+      "group": "选课与规划",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "同济排课助手",
+      "url": "https://xk.xialing.icu/",
+      "description": "模拟选课流程",
+      "group": "选课与规划",
+      "kind": "插件快捷入口",
+      "keywords": ""
+    },
+    {
+      "name": "同济大学统一认证",
+      "url": "https://iam.tongji.edu.cn",
+      "description": "校内所有系统的统一登录总入口",
+      "group": "校园服务",
+      "kind": "技能额外入口",
+      "keywords": ""
+    },
+    {
+      "name": "一卡通",
+      "url": "https://yikatong.tongji.edu.cn/",
+      "description": "校园卡余额、流水与挂失服务",
+      "group": "校园服务",
+      "kind": "技能额外入口",
+      "keywords": ""
+    }
+  ]
+}

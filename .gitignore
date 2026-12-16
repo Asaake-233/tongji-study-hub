@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+# 登录态与缓存绝不提交
+state/
+session.json
+panel-cookies/
+chrome-login-profile/
