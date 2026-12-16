@@ -757,17 +757,14 @@ def query_seats(campus: str = "嘉定", floor: str = "", category: str = "normal
 
 
 def query_card(include_transactions: bool = True) -> dict[str, Any]:
-    bal_res = run_engine(["card", "balance"], timeout=75)
-    if not bal_res.get("ok"):
-        return bal_res
-    tx_data = None
-    if include_transactions:
-        tx_res = run_engine(["card", "transactions"], timeout=75)
-        if tx_res.get("ok"):
-            tx_data = tx_res.get("data")
+    cmd = ["card", "summary"]
+    if not include_transactions:
+        cmd.append("--no-transactions")
+    res = run_engine(cmd, timeout=85)
+    if not res.get("ok"):
+        return res
     card_obj = {
-        **(bal_res.get("data") or {}),
-        "transactions": tx_data,
+        **(res.get("data") or {}),
         "checkedAtDisplay": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%H:%M:%S"),
     }
     cache = _read_json(CAMPUS_CACHE_FILE, _empty_campus_cache())

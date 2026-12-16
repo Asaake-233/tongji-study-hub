@@ -340,6 +340,7 @@ let busyText = '';
 let loginRunning = false;
 let loginMessage = '';
 let loginPollTimer: ReturnType<typeof setInterval> | null = null;
+let pendingAfterLogin: null | 'seats' | 'card' = null;
 let toast: { text: string; isErr?: boolean } | null = null;
 
 type LiveSection = 'canvas' | 'timetable' | 'library' | 'life';
@@ -627,6 +628,56 @@ async function callTool(name: string, args: Record<string, unknown> = {}, loadin
   }
 }
 
+async function runSeatsQuery(allowLoginFallback = true) {
+  const res = await callTool(
+    'app_campus_seats',
+    { campus: seatCampus, floor: seatFloor, category: seatCategory },
+    `正在读取${seatCampus}图书馆实时空位`,
+  );
+  if (res?.needsLogin && allowLoginFallback) {
+    await triggerCampusLogin(res.needsLogin, 'seats', '座位预约需要统一认证，请在弹出窗口扫码后自动读取');
+    return;
+  }
+  if (res?.campus) {
+    state.campus = res.campus;
+    render();
+    showToast(res.message || '座位数据已更新');
+  }
+}
+
+async function runCardQuery(allowLoginFallback = true) {
+  const res = await callTool('app_campus_card', { includeTransactions: true }, '正在读取一卡通余额与流水');
+  if (res?.needsLogin && allowLoginFallback) {
+    await triggerCampusLogin(res.needsLogin, 'card', '一卡通需要统一认证，请在弹出窗口扫码后自动读取');
+    return;
+  }
+  if (res?.campus) {
+    state.campus = res.campus;
+    render();
+    showToast(res.message || '一卡通数据已更新');
+  }
+}
+
+async function triggerCampusLogin(service: string, after: null | 'seats' | 'card' = null, customHint = '') {
+  pendingAfterLogin = after;
+  const res = await callTool('app_campus_login', { service, timeout: 240 }, '正在启动独立 Chrome 扫码窗口');
+  if (res?.loginTask) {
+    loginRunning = res.loginTask.status === 'running';
+    loginMessage = customHint || res.loginTask.message || '请在弹出的独立 Chrome 窗口中微信扫码';
+    render();
+    if (loginRunning) {
+      startLoginPolling();
+    } else if (res.loginTask.status === 'done' && after) {
+      const next = after;
+      pendingAfterLogin = null;
+      if (next === 'seats') await runSeatsQuery(false);
+      else if (next === 'card') await runCardQuery(false);
+    }
+  } else {
+    pendingAfterLogin = null;
+  }
+}
+
 function stopLoginPolling() {
   if (loginPollTimer) {
     clearInterval(loginPollTimer);
@@ -652,10 +703,20 @@ function startLoginPolling() {
       loginMessage = '';
       if (task.status === 'done') {
         if (sc?.campus) state.campus = sc.campus;
-        showToast(task.message || '统一认证登录完成');
+        const next = pendingAfterLogin;
+        pendingAfterLogin = null;
+        if (next === 'seats') {
+          await runSeatsQuery(false);
+        } else if (next === 'card') {
+          await runCardQuery(false);
+        } else {
+          showToast(task.message || '统一认证登录完成');
+        }
       } else if (task.status === 'error') {
+        pendingAfterLogin = null;
         showToast(task.error || '扫码登录未完成', true);
       } else {
+        pendingAfterLogin = null;
         render();
       }
     } catch {
@@ -2572,17 +2633,10 @@ root.addEventListener('click', async (ev) => {
     }
   } else if (action === 'campus-login') {
     const service = btn.dataset.service || 'core';
-    const res = await callTool('app_campus_login', { service, timeout: 240 }, '正在启动独立 Chrome 扫码窗口');
-    if (res?.loginTask) {
-      loginRunning = res.loginTask.status === 'running';
-      loginMessage = res.loginTask.message || '请在弹出的独立 Chrome 窗口中微信扫码';
-      render();
-      if (loginRunning) {
-        startLoginPolling();
-      }
-    }
+    await triggerCampusLogin(service, null);
   } else if (action === 'campus-login-cancel') {
     stopLoginPolling();
+    pendingAfterLogin = null;
     loginRunning = false;
     loginMessage = '';
     const res = await callTool('app_campus_login_cancel', {});
@@ -2609,23 +2663,9 @@ root.addEventListener('click', async (ev) => {
       showToast(res.message || '已刷新校内数据');
     }
   } else if (action === 'quick-seats' || action === 'query-seats') {
-    const res = await callTool(
-      'app_campus_seats',
-      { campus: seatCampus, floor: seatFloor, category: seatCategory },
-      `正在读取${seatCampus}图书馆实时空位`,
-    );
-    if (res?.campus) {
-      state.campus = res.campus;
-      render();
-      showToast(res.message || '座位数据已更新');
-    }
+    await runSeatsQuery(true);
   } else if (action === 'query-card') {
-    const res = await callTool('app_campus_card', { includeTransactions: true }, '正在读取一卡通余额与流水');
-    if (res?.campus) {
-      state.campus = res.campus;
-      render();
-      showToast(res.message || '一卡通数据已更新');
-    }
+    await runCardQuery(true);
   } else if (action === 'lib-search') {
     if (!libQuery.trim()) {
       showToast('请先输入检索词', true);

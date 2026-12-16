@@ -51,53 +51,103 @@ async function trySsoAutoClick(page) {
 	}
 }
 
-export async function balance() {
-	return withBrowser(async (context) => {
-		const page = await openPage(context, HOME);
-		await page.waitForTimeout(1500);
-		if (await looksLoggedOut(page)) {
-			await trySsoAutoClick(page);
+async function ensureCardSession(context, targetUrl = HOME) {
+	const page = await openPage(context, targetUrl);
+	await page.waitForTimeout(1500);
+	if (await looksLoggedOut(page)) {
+		await trySsoAutoClick(page);
+		const deadline = Date.now() + 9000;
+		let iamSince = 0;
+		while (Date.now() < deadline) {
+			try {
+				const url = page.url();
+				if (/^https:\/\/yikatong\.tongji\.edu\.cn\//.test(url) && !(await looksLoggedOut(page))) {
+					return page;
+				}
+				if (/iam\.tongji\.edu\.cn/i.test(url)) {
+					if (!iamSince) iamSince = Date.now();
+					if (Date.now() - iamSince > 3000) break;
+				}
+			} catch {
+				// 跳转中忽略
+			}
+			await page.waitForTimeout(450).catch(() => {});
 		}
+	}
 
-		// 未登录时 SPA 不会跳转，只是把登录表单显示在首页里 —— 光看 URL 判断不出来。
-		// 认两个信号：跳到了 iam，或者页面上出现了「统一认证登陆 / 获取验证码」。
-		if (/login|authn|iam\.tongji/i.test(page.url()) || (await looksLoggedOut(page))) {
-			throw new CampusError(
-				"LOGIN_REQUIRED",
-				"一卡通需要先登录统一认证",
-				"运行 auth login --service card 打开登录窗口扫码"
-			);
-		}
+	if (/login|authn|iam\.tongji/i.test(page.url()) || (await looksLoggedOut(page))) {
+		throw new CampusError(
+			"LOGIN_REQUIRED",
+			"一卡通需要先登录统一认证",
+			"点击「一卡通扫码」完成统一认证后即可查询"
+		);
+	}
+	return page;
+}
 
+async function readBalanceOnPage(page) {
+	if (!page.url().includes("/ppage/service")) {
 		await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
 		await page.waitForTimeout(2000);
+	}
+	const button = await firstMatch(page, ['[onclick*="余额查询"]', ':text("余额查询")', 'button:has-text("余额查询")']);
+	if (button) {
+		await button.click({ timeout: 10000 }).catch(() => {});
+	}
+	const text = await waitForText(page, AMOUNT, 25000);
+	const total = AMOUNT.exec(text);
+	const accounts = [];
+	for (const match of text.matchAll(ACCOUNT)) {
+		accounts.push({ name: match[1].trim(), balance: Number(match[2].replace(/,/g, "")) });
+	}
+	if (!total && !accounts.length) {
+		throw new CampusError(
+			"PAGE_CHANGED",
+			"页面上找不到余额信息",
+			"页面可能改版了；打开 " + SERVICE + " 手动看一眼结构"
+		);
+	}
+	return {
+		total: total ? Number(total[1].replace(/,/g, "")) : null,
+		accounts,
+		checkedAt: new Date().toISOString()
+	};
+}
 
-		const button = await firstMatch(page, ['[onclick*="余额查询"]', ':text("余额查询")', 'button:has-text("余额查询")']);
-		if (button) {
-			await button.click({ timeout: 10000 }).catch(() => {});
-		}
+async function readTransactionsOnPage(page, month = null) {
+	if (!page.url().includes("/ppage/service")) {
+		await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
+		await page.waitForTimeout(2000);
+	}
+	const tab = await firstMatch(page, [':text("消费流水")', '[onclick*="消费流水"]', '[onclick*="交易明细"]']);
+	if (tab) {
+		await tab.click({ timeout: 10000 }).catch(() => {});
+		await page.waitForTimeout(2500);
+	}
+	const rows = await page.evaluate(() => {
+		const table = document.querySelector("table");
+		if (!table) return [];
+		return [...table.querySelectorAll("tr")].map((tr) =>
+			[...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim())
+		);
+	});
+	const header = rows[0] ?? [];
+	const body = rows.slice(1).filter((row) => row.some(Boolean));
+	return {
+		month: month ?? null,
+		header,
+		rows: body,
+		count: body.length,
+		note: body.length ? "" : "没有抓到表格行；站点可能需要先选月份，或表格在 iframe 里"
+	};
+}
 
-		const text = await waitForText(page, AMOUNT, 30000);
-		const total = AMOUNT.exec(text);
-		const accounts = [];
-		for (const match of text.matchAll(ACCOUNT)) {
-			accounts.push({ name: match[1].trim(), balance: Number(match[2].replace(/,/g, "")) });
-		}
-
-		if (!total && !accounts.length) {
-			throw new CampusError(
-				"PAGE_CHANGED",
-				"页面上找不到余额信息",
-				"页面可能改版了；打开 " + SERVICE + " 手动看一眼结构"
-			);
-		}
-
+export async function balance() {
+	return withBrowser(async (context) => {
+		const page = await ensureCardSession(context, HOME);
+		const res = await readBalanceOnPage(page);
 		await absorb(context).catch(() => {});
-		return {
-			total: total ? Number(total[1].replace(/,/g, "")) : null,
-			accounts,
-			checkedAt: new Date().toISOString()
-		};
+		return res;
 	});
 }
 
@@ -105,37 +155,22 @@ export async function balance() {
 // 不做翻页穷举 —— 面板只要最近一页的概览。
 export async function transactions({ month = null } = {}) {
 	return withBrowser(async (context) => {
-		const page = await openPage(context, SERVICE);
-		await page.waitForTimeout(2000);
-		if (await looksLoggedOut(page)) {
-			await trySsoAutoClick(page);
-			await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
-			await page.waitForTimeout(1800);
-		}
-		if (/login|authn|iam\.tongji/i.test(page.url()) || (await looksLoggedOut(page))) {
-			throw new CampusError("LOGIN_REQUIRED", "一卡通需要先登录统一认证", "运行 auth login --service card");
-		}
-		const tab = await firstMatch(page, [':text("消费流水")', '[onclick*="消费流水"]', '[onclick*="交易明细"]']);
-		if (tab) {
-			await tab.click({ timeout: 10000 }).catch(() => {});
-			await page.waitForTimeout(2500);
-		}
-		const rows = await page.evaluate(() => {
-			const table = document.querySelector("table");
-			if (!table) return [];
-			return [...table.querySelectorAll("tr")].map((tr) =>
-				[...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim())
-			);
-		});
+		const page = await ensureCardSession(context, SERVICE);
+		const res = await readTransactionsOnPage(page, month);
 		await absorb(context).catch(() => {});
-		const header = rows[0] ?? [];
-		const body = rows.slice(1).filter((row) => row.some(Boolean));
-		return {
-			month: month ?? null,
-			header,
-			rows: body,
-			count: body.length,
-			note: body.length ? "" : "没有抓到表格行；站点可能需要先选月份，或表格在 iframe 里"
-		};
+		return res;
+	});
+}
+
+export async function summary({ includeTransactions = true, month = null } = {}) {
+	return withBrowser(async (context) => {
+		const page = await ensureCardSession(context, HOME);
+		const bal = await readBalanceOnPage(page);
+		let tx = null;
+		if (includeTransactions) {
+			tx = await readTransactionsOnPage(page, month).catch(() => null);
+		}
+		await absorb(context).catch(() => {});
+		return { ...bal, transactions: tx };
 	});
 }

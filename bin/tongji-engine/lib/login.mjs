@@ -267,17 +267,22 @@ export async function login({ service = "core", timeout = LOGIN_TIMEOUT } = {}, 
 	}
 
 	// 第二轮：直接开可见 Chrome 窗口供用户微信扫码（扫第一个站后，其余站自动在同窗口秒过！）
+	// 若为 core 登录，在核心三站完成后顺带快速桥接一卡通与座位预约（单站最多 12 秒，失败跳过不阻塞）。
+	const walkQueue = service === "core" ? [...pending, "card", "space"] : pending;
 	const headedBudget = Math.max(25000, timeoutMs - 10000);
 	log?.(`正在打开独立 Chrome 窗口登录：${pending.map((n) => SERVICES[n].label).join("、")}`);
 	patch = await withBrowser(
 		async (context) => {
 			const collected = { ...patch };
-			for (const name of pending) {
-				const perSiteBudget = name === pending[0] ? headedBudget : Math.min(30000, headedBudget);
+			for (let idx = 0; idx < walkQueue.length; idx += 1) {
+				const name = walkQueue[idx];
+				const isFirst = idx === 0;
+				const isOptionalTail = service === "core" && (name === "card" || name === "space");
+				const perSiteBudget = isFirst ? headedBudget : isOptionalTail ? 12000 : Math.min(30000, headedBudget);
 				const result = await walk(context, name, { headless: false, timeoutMs: perSiteBudget, log });
 				if (!result.landed) {
 					// 如果第一个站就没扫完（如关了窗口或超时），直接报清晰提示
-					if (name === pending[0]) {
+					if (isFirst) {
 						throw new CampusError(
 							"LOGIN_TIMEOUT",
 							`${SERVICES[name].label} 扫码未完成或窗口被提前关闭`,

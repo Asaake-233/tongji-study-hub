@@ -6,7 +6,7 @@ import * as canvas from "./canvas.mjs";
 import * as library from "./library.mjs";
 import * as education from "./education.mjs";
 import { SERVICE_NAMES, login, verify } from "./login.mjs";
-import { balance, transactions } from "./card.mjs";
+import { balance, summary as cardSummary, transactions } from "./card.mjs";
 import { free as freeSeats } from "./seats.mjs";
 
 function parseArgs(argv) {
@@ -132,6 +132,15 @@ async function dispatch(command, args, log) {
 			return withLockAsync(() => transactions({ month: typeof args.month === "string" ? args.month : null }), {
 				waitMs: 10000
 			});
+		case "card summary":
+			return withLockAsync(
+				() =>
+					cardSummary({
+						includeTransactions: args["no-transactions"] ? false : true,
+						month: typeof args.month === "string" ? args.month : null
+					}),
+				{ waitMs: 10000 }
+			);
 		case "seats free":
 			return withLockAsync(
 				() =>

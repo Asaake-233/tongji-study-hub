@@ -85,6 +85,32 @@ export function shapeSeats(rows, floor) {
 	};
 }
 
+async function waitForSpaceToken(page, timeoutMs = 12000) {
+	const deadline = Date.now() + timeoutMs;
+	let iamSince = 0;
+	while (Date.now() < deadline) {
+		try {
+			const url = page.url();
+			if (/^https:\/\/space\.tongji\.edu\.cn\//.test(url)) {
+				const token = await page.evaluate(
+					() => sessionStorage.getItem("token") || localStorage.getItem("token") || ""
+				);
+				if (token) return token;
+			}
+			if (/iam\.tongji\.edu\.cn/i.test(url)) {
+				if (!iamSince) iamSince = Date.now();
+				if (Date.now() - iamSince > 3000) return "";
+			} else {
+				iamSince = 0;
+			}
+		} catch {
+			// 页面正在跳转重建上下文，忽略并继续等待
+		}
+		await page.waitForTimeout(450).catch(() => {});
+	}
+	return "";
+}
+
 export async function free({ campus = "嘉定", floor = null, category = "normal", date = null } = {}) {
 	const key = String(category).trim();
 	if (!CATEGORY[key]) {
@@ -95,15 +121,12 @@ export async function free({ campus = "嘉定", floor = null, category = "normal
 
 	return withBrowser(async (context) => {
 		const page = await openPage(context, HOME);
-		// 单页应用要把 token 写进 sessionStorage 才肯放行，等它落定。
-		await page.waitForTimeout(3500);
-
-		const token = await page.evaluate(() => sessionStorage.getItem("token") ?? "").catch(() => "");
+		const token = await waitForSpaceToken(page, 12000);
 		if (!token) {
 			throw new CampusError(
 				"LOGIN_REQUIRED",
 				"座位预约没有登录态",
-				"运行 auth login --service space 打开登录窗口扫码；也可以在浏览器里先打开 " + HOME
+				"点击「空间扫码」完成统一认证后即可查询"
 			);
 		}
 

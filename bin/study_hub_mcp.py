@@ -731,6 +731,9 @@ def _tool_app_campus_seats(args: dict[str, Any]) -> dict[str, Any]:
     )
     if not res.get("ok"):
         err = res.get("error") or {}
+        if err.get("code") == "LOGIN_REQUIRED":
+            msg = err.get("message") or "座位预约需要先完成统一认证"
+            return {"content": [{"type": "text", "text": msg}], "structuredContent": {"needsLogin": "space", "message": msg}}
         return {"isError": True, "content": [{"type": "text", "text": err.get("message") or "座位查询失败"}]}
     units = _scan_units()
     campus = tj.load_campus_state(units)
@@ -743,6 +746,9 @@ def _tool_app_campus_card(args: dict[str, Any]) -> dict[str, Any]:
     res = tj.query_card(include_transactions=bool(args.get("includeTransactions", True)))
     if not res.get("ok"):
         err = res.get("error") or {}
+        if err.get("code") == "LOGIN_REQUIRED":
+            msg = err.get("message") or "一卡通需要先完成统一认证"
+            return {"content": [{"type": "text", "text": msg}], "structuredContent": {"needsLogin": "card", "message": msg}}
         return {"isError": True, "content": [{"type": "text", "text": err.get("message") or "一卡通查询失败"}]}
     units = _scan_units()
     campus = tj.load_campus_state(units)
