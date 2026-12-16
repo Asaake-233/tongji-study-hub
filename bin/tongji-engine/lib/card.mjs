@@ -94,7 +94,26 @@ async function readBalanceOnPage(page) {
 	if (button) {
 		await button.click({ timeout: 10000 }).catch(() => {});
 	}
-	const text = await waitForText(page, AMOUNT, 25000);
+
+	// Vue 初始化时可能先渲染「账户总额: ￥0」占位，等异步接口写回真实账户或非零金额后再读取
+	const deadline = Date.now() + 25000;
+	let zeroSeenAt = 0;
+	let text = "";
+	while (Date.now() < deadline) {
+		text = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
+		const m = AMOUNT.exec(text);
+		const hasAccount = /(\S*卡账户)\s*余额/.test(text);
+		const val = m ? Number(m[1].replace(/,/g, "")) : NaN;
+		if (hasAccount || (Number.isFinite(val) && val !== 0)) {
+			break;
+		}
+		if (m && val === 0) {
+			if (!zeroSeenAt) zeroSeenAt = Date.now();
+			if (Date.now() - zeroSeenAt > 4000) break;
+		}
+		await page.waitForTimeout(450);
+	}
+
 	const total = AMOUNT.exec(text);
 	const accounts = [];
 	for (const match of text.matchAll(ACCOUNT)) {
@@ -107,8 +126,10 @@ async function readBalanceOnPage(page) {
 			"页面可能改版了；打开 " + SERVICE + " 手动看一眼结构"
 		);
 	}
+	const parsedTotal = total ? Number(total[1].replace(/,/g, "")) : null;
+	const fallbackTotal = accounts.length ? accounts.reduce((s, a) => s + (a.balance || 0), 0) : null;
 	return {
-		total: total ? Number(total[1].replace(/,/g, "")) : null,
+		total: parsedTotal !== null ? parsedTotal : fallbackTotal,
 		accounts,
 		checkedAt: new Date().toISOString()
 	};
@@ -119,26 +140,57 @@ async function readTransactionsOnPage(page, month = null) {
 		await page.goto(SERVICE, { waitUntil: "domcontentloaded" }).catch(() => {});
 		await page.waitForTimeout(2000);
 	}
-	const tab = await firstMatch(page, [':text("消费流水")', '[onclick*="消费流水"]', '[onclick*="交易明细"]']);
+	const tab = await firstMatch(page, [
+		':text("消费查询")',
+		':text("消费流水")',
+		'[onclick*="消费查询"]',
+		'[onclick*="消费流水"]',
+		'[onclick*="交易明细"]'
+	]);
 	if (tab) {
 		await tab.click({ timeout: 10000 }).catch(() => {});
-		await page.waitForTimeout(2500);
+		await waitForText(page, /入账时间|交易时间|交易金额/, 10000);
 	}
-	const rows = await page.evaluate(() => {
-		const table = document.querySelector("table");
-		if (!table) return [];
-		return [...table.querySelectorAll("tr")].map((tr) =>
-			[...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim())
-		);
+	const rangeBtn = await firstMatch(page, [':text("最近一个月")', ':text("最近一周")']);
+	if (rangeBtn) {
+		await rangeBtn.click({ timeout: 5000 }).catch(() => {});
+		await page.waitForTimeout(500);
+		const queryBtn = await firstMatch(page, ['button:has-text("查询")', 'a:has-text("查询")', 'input[value="查询"]', ':text-is("查询")']);
+		if (queryBtn) {
+			await queryBtn.click({ timeout: 5000 }).catch(() => {});
+		}
+		await page.waitForTimeout(1800);
+	}
+	const parsed = await page.evaluate(() => {
+		const tables = [...document.querySelectorAll("table")];
+		let header = [];
+		let rows = [];
+		for (const table of tables) {
+			const trs = [...table.querySelectorAll("tr")].map((tr) =>
+				[...tr.querySelectorAll("td,th")].map((td) => (td.innerText || "").trim())
+			);
+			const flat = trs.map((r) => r.join(" ")).join("\n");
+			if (/交易时间/.test(flat) && /交易金额/.test(flat)) {
+				const hIdx = trs.findIndex((r) => r.some((c) => /交易时间|入账时间/.test(c)));
+				if (hIdx >= 0 && trs[hIdx].length > header.length) {
+					header = trs[hIdx];
+				}
+				const data = trs.filter((r, idx) => idx > hIdx && r.some(Boolean) && !r.some((c) => /入账时间|交易时间/.test(c)));
+				if (data.length > rows.length) {
+					rows = data;
+				}
+			}
+		}
+		return { header, rows };
 	});
-	const header = rows[0] ?? [];
-	const body = rows.slice(1).filter((row) => row.some(Boolean));
+	const header = parsed.header ?? [];
+	const body = (parsed.rows ?? []).filter((row) => row.length >= 3 && /\d{2,4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}:\d{2}/.test(row.join(" ")));
 	return {
 		month: month ?? null,
 		header,
 		rows: body,
 		count: body.length,
-		note: body.length ? "" : "没有抓到表格行；站点可能需要先选月份，或表格在 iframe 里"
+		note: body.length ? "" : "最近一个月暂无消费流水记录"
 	};
 }
 
