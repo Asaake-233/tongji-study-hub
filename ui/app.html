@@ -68,8 +68,8 @@
       --red-soft: rgba(255, 69, 58, 0.14);
       --shadow-toast: 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       --bg-modal: rgba(24, 26, 32, 0.96);
-      --bg-tooltip: rgba(245, 245, 247, 0.94);
-      --text-tooltip: #141519;
+      --bg-tooltip: rgba(36, 38, 46, 0.96);
+      --text-tooltip: #f5f5f7;
       --scrim: rgba(0, 0, 0, 0.56);
       --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       --shadow-drawer: -14px 0 48px rgba(0, 0, 0, 0.55), inset 1px 0 0 rgba(255, 255, 255, 0.07);
@@ -838,7 +838,7 @@
     .chrome-tile {
       position: relative;
       display: flex; flex-direction: column; align-items: center; text-align: center;
-      gap: 8px; padding: 14px 8px 12px;
+      gap: 8px; padding: 28px 8px 12px;
       border-radius: 14px; background: transparent; border: none;
       transition: background-color 150ms var(--ease), transform 150ms var(--ease);
     }
@@ -851,7 +851,7 @@
       cursor: pointer; width: 100%;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
     }
-    .chrome-icon-wrap { position: relative; display: inline-flex; }
+    .chrome-icon-wrap { position: relative; display: inline-flex; z-index: 1; }
     .chrome-circle {
       width: 46px; height: 46px; border-radius: 999px;
       background: var(--bg-surface);
@@ -860,10 +860,14 @@
       overflow: hidden;
       transition: box-shadow 160ms var(--ease), transform 160ms var(--ease);
     }
+    [data-theme="dark"] .chrome-circle, .dark .chrome-circle {
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+    }
     .chrome-tile:hover .chrome-circle {
       box-shadow: 0 5px 14px rgba(0,0,0,0.09), inset 0 0 0 1px var(--spotlight-border);
     }
-    .chrome-fav-img { width: 24px; height: 24px; object-fit: contain; display: block; }
+    .chrome-fav-img { width: 24px; height: 24px; object-fit: contain; display: block; border-radius: 5px; }
     .chrome-live-dot {
       position: absolute; right: -1px; bottom: -1px;
       width: 11px; height: 11px; border-radius: 50%;
@@ -880,14 +884,15 @@
       line-height: 1; margin-top: -3px;
     }
     .chrome-acts {
-      position: absolute; top: 4px; right: 4px;
-      display: flex; align-items: center; gap: 1px;
-      opacity: 0; transition: opacity 130ms var(--ease);
+      position: absolute; top: 4px; left: 4px; right: 4px; z-index: 4;
+      display: flex; align-items: center; justify-content: flex-end; gap: 1px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 130ms var(--ease);
     }
     .chrome-tile:hover .chrome-acts,
-    .chrome-tile:focus-within .chrome-acts,
-    .dir-managing .chrome-acts { opacity: 1; }
-    @media (hover: none) { .chrome-acts { opacity: 1; } }
+    .chrome-tile:has(:focus-visible) .chrome-acts,
+    .dir-managing .chrome-acts { opacity: 1; pointer-events: auto; }
+    @media (hover: none) { .chrome-acts { opacity: 1; pointer-events: auto; } }
 
     .route-pill {
       height: 26px; padding: 0 10px; border-radius: 980px; border: none;
@@ -1085,13 +1090,14 @@
       position: fixed;
       z-index: 80;
       max-width: 260px;
-      padding: 5px 10px;
+      padding: 6px 10px;
       border-radius: 8px;
       background: var(--bg-tooltip);
       color: var(--text-tooltip);
-      font-size: 12px;
+      border: 1px solid var(--border-section);
+      font-size: 12.5px;
       font-weight: 500;
-      line-height: 1.4;
+      line-height: 1.45;
       pointer-events: none;
       opacity: 0;
       transform: translate3d(0, 4px, 0) scale(0.96);
