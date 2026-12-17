@@ -56,6 +56,30 @@ function releaseOrphanedProfileLock() {
 	}
 }
 
+export function activateIsolatedChrome() {
+	if (process.platform !== "darwin") return;
+	try {
+		const out = execFileSync("pgrep", ["-f", BROWSER_PROFILE], { encoding: "utf8" }).trim();
+		const pids = out
+			.split(/\s+/)
+			.map((s) => Number(s))
+			.filter((n) => Number.isFinite(n) && n > 0);
+		for (const pid of pids) {
+			const cmd = execFileSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8" }).trim();
+			if (cmd.includes("Google Chrome") && !cmd.includes("Helper")) {
+				spawn(
+					"osascript",
+					["-e", `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`],
+					{ stdio: "ignore", detached: true }
+				).unref();
+				return;
+			}
+		}
+	} catch {
+		// 忽略置顶失败，由 page.bringToFront 兜底
+	}
+}
+
 export async function withBrowser(fn, { headless = true, state = null } = {}) {
 	ensureStateDir();
 	releaseOrphanedProfileLock();
@@ -72,7 +96,7 @@ export async function withBrowser(fn, { headless = true, state = null } = {}) {
 			headless,
 			chromiumSandbox: CHROMIUM_SANDBOX,
 			args,
-			viewport: { width: 1240, height: 840 },
+			viewport: headless ? { width: 1240, height: 840 } : { width: 980, height: 760 },
 			locale: "zh-CN",
 			timezoneId: "Asia/Shanghai",
 			userAgent:
@@ -87,13 +111,8 @@ export async function withBrowser(fn, { headless = true, state = null } = {}) {
 		);
 	}
 
-	if (!headless && process.platform === "darwin") {
-		try {
-			spawn("osascript", ["-e", 'tell application "Google Chrome" to activate'], {
-				stdio: "ignore",
-				detached: true
-			}).unref();
-		} catch {}
+	if (!headless) {
+		activateIsolatedChrome();
 	}
 
 	try {

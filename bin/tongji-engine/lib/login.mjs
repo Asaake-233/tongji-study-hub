@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { CampusError } from "./errors.mjs";
 import { LOGIN_TIMEOUT } from "./env.mjs";
-import { absorb, withBrowser } from "./browser.mjs";
+import { absorb, activateIsolatedChrome, withBrowser } from "./browser.mjs";
 import { hasCookiesFor, readSession } from "./session.mjs";
 import * as canvas from "./canvas.mjs";
 import * as library from "./library.mjs";
@@ -136,7 +136,7 @@ async function walk(context, name, { headless, timeoutMs, log }) {
 		}
 		await page.goto(spec.url, { waitUntil: "domcontentloaded", timeout: 35000 }).catch(() => {});
 		if (spec.prepare) {
-			await page.waitForTimeout(1000).catch(() => {});
+			await page.waitForTimeout(900).catch(() => {});
 			await spec.prepare(page).catch(() => {});
 		}
 		const deadline = Date.now() + timeoutMs;
@@ -153,7 +153,7 @@ async function walk(context, name, { headless, timeoutMs, log }) {
 			}
 
 			if (await spec.landed(lastUrl, page)) {
-				await page.waitForTimeout(800).catch(() => {});
+				await page.waitForTimeout(350).catch(() => {});
 				const patch = await Promise.resolve()
 					.then(() => spec.capture(page, context))
 					.catch(() => ({}));
@@ -169,15 +169,9 @@ async function walk(context, name, { headless, timeoutMs, log }) {
 				if (!headless && !activatedIam) {
 					activatedIam = true;
 					await page.bringToFront().catch(() => {});
-					if (process.platform === "darwin") {
-						try {
-							spawn("osascript", ["-e", 'tell application "Google Chrome" to activate'], {
-								stdio: "ignore",
-								detached: true
-							}).unref();
-						} catch {}
-					}
-					// 尝试切到微信扫码标签页并滚入可视区
+					activateIsolatedChrome();
+					// 等待微信扫码标签或二维码渲染后再尝试切换，避免反复点击中断页面
+					await page.waitForTimeout(600).catch(() => {});
 					await page.locator('#tab12, :text("微信扫码"), :text("微信登录")').first().click({ timeout: 1500 }).catch(() => {});
 					await page
 						.locator("#tab12Con #wx_QRImage, #wx_QRImage, #tab1Con input[type=password]")
@@ -186,12 +180,10 @@ async function walk(context, name, { headless, timeoutMs, log }) {
 						.catch(() => {});
 					log?.(`${spec.label}：请在弹出的 Chrome 窗口中微信扫码或输入密码登录`);
 				}
-			} else if (spec.prepare && Date.now() + 2000 < deadline) {
-				await spec.prepare(page).catch(() => {});
 			}
 
 			try {
-				await page.waitForTimeout(700);
+				await page.waitForTimeout(550);
 			} catch {
 				return { landed: false, patch: {}, url: lastUrl, closed: true };
 			}
@@ -218,18 +210,28 @@ export async function login({ service = "core", timeout = LOGIN_TIMEOUT } = {}, 
 	const seconds = Number(timeout);
 	const timeoutMs = (Number.isFinite(seconds) && seconds > 0 ? seconds : LOGIN_TIMEOUT) * 1000;
 
-	// 第零轮：在线探活（如果现有 session.json 都还能用，0.5 秒直接返回，不开任何浏览器）
+	// 第零轮：并发在线探活（0.5-1.5s 完成；仅当核心站点已有任一活跃会话时，才尝试无头静默续期）
 	const initialDoc = readSession();
 	const usable = new Set();
-	for (const name of names) {
-		if (name !== "canvas" && name !== "library" && name !== "education") continue;
-		try {
-			const probe = await verify(initialDoc, name);
-			if (probe?.authenticated) usable.add(name);
-		} catch {
-			// 需要重登
+	const probeTargets = CORE_SERVICES;
+	const probeResults = await Promise.all(
+		probeTargets.map(async (name) => {
+			try {
+				const probe = await verify(initialDoc, name);
+				return [name, Boolean(probe?.authenticated)];
+			} catch {
+				return [name, false];
+			}
+		})
+	);
+	let anyCoreAlive = false;
+	for (const [name, ok] of probeResults) {
+		if (ok) {
+			anyCoreAlive = true;
+			if (names.includes(name)) usable.add(name);
 		}
 	}
+
 	const todo = names.filter((name) => !usable.has(name));
 	if (!todo.length) {
 		return { authenticated: true, services: names, alreadyValid: names, stateFile: "session.json" };
@@ -238,19 +240,20 @@ export async function login({ service = "core", timeout = LOGIN_TIMEOUT } = {}, 
 	let patch = {};
 	let pending = [...todo];
 
-	// 第一轮：仅当本地已有统一认证相关 cookie 时，才尝试快速无头静默续期（单站最多 6 秒，遇 iam 登录框 2.5 秒即停）
-	const mightHaveSso = hasCookiesFor(initialDoc, "iam.tongji.edu.cn") || (initialDoc.cookies ?? []).length > 0;
+	// 第一轮：仅当核心会话有存活迹象且存在 iam Cookie 时，才尝试快速无头静默续期；否则 1 秒内直接弹可见扫码窗
+	const mightHaveSso = anyCoreAlive && hasCookiesFor(initialDoc, "iam.tongji.edu.cn");
 	if (mightHaveSso) {
 		pending = [];
 		await withBrowser(
 			async (context) => {
 				for (let i = 0; i < todo.length; i += 1) {
 					const name = todo[i];
-					const result = await walk(context, name, { headless: true, timeoutMs: 6500, log });
+					const headlessBudget = name === "space" || name === "card" ? 10500 : 7500;
+					const result = await walk(context, name, { headless: true, timeoutMs: headlessBudget, log });
 					patch = { ...patch, ...result.patch };
 					if (result.landed) continue;
 					pending.push(name);
-					// 一旦确认 iam 本身需要交互扫码，后面几个站不用再在无头里试了，直接全部转有头窗口！
+					// 一旦确认 iam 本身需要交互扫码，后面几个站不再在无头里试了，直接转有头窗口
 					if (result.needsInteractiveIam) {
 						for (let j = i + 1; j < todo.length; j += 1) pending.push(todo[j]);
 						break;
@@ -266,8 +269,7 @@ export async function login({ service = "core", timeout = LOGIN_TIMEOUT } = {}, 
 		return finish(patch, names);
 	}
 
-	// 第二轮：直接开可见 Chrome 窗口供用户微信扫码（扫第一个站后，其余站自动在同窗口秒过！）
-	// 若为 core 登录，在核心三站完成后顺带快速桥接一卡通与座位预约（单站最多 12 秒，失败跳过不阻塞）。
+	// 第二轮：直接开可见 Chrome 窗口供用户微信扫码（扫第一个站后，其余站自动在同窗口快速续接）
 	const walkQueue = service === "core" ? [...pending, "card", "space"] : pending;
 	const headedBudget = Math.max(25000, timeoutMs - 10000);
 	log?.(`正在打开独立 Chrome 窗口登录：${pending.map((n) => SERVICES[n].label).join("、")}`);
@@ -278,10 +280,9 @@ export async function login({ service = "core", timeout = LOGIN_TIMEOUT } = {}, 
 				const name = walkQueue[idx];
 				const isFirst = idx === 0;
 				const isOptionalTail = service === "core" && (name === "card" || name === "space");
-				const perSiteBudget = isFirst ? headedBudget : isOptionalTail ? 12000 : Math.min(30000, headedBudget);
+				const perSiteBudget = isFirst ? headedBudget : isOptionalTail ? 9000 : 12000;
 				const result = await walk(context, name, { headless: false, timeoutMs: perSiteBudget, log });
 				if (!result.landed) {
-					// 如果第一个站就没扫完（如关了窗口或超时），直接报清晰提示
 					if (isFirst) {
 						throw new CampusError(
 							"LOGIN_TIMEOUT",
