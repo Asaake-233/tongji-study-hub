@@ -444,7 +444,7 @@ let toastSeq = 0;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let toastExitTimer: ReturnType<typeof setTimeout> | null = null;
 
-type LiveSection = 'canvas' | 'timetable' | 'library' | 'life';
+type LiveSection = 'canvas' | 'timetable' | 'library' | 'seats' | 'card';
 type WorkflowFocus = 'wf-01' | 'wf-02' | 'all-prompts';
 
 const TAB_ORDER: Record<Tab, number> = {
@@ -460,7 +460,6 @@ let campusSubView: CampusSubView = 'links';
 let activeCampusCat = 'pinned';
 let activeAnchorCat = '';
 let activeLiveSection: LiveSection = 'canvas';
-let activeLifeFocus: 'seats' | 'card' = 'seats';
 let manageLinksMode = false;
 let activeFileLayer = 'all';
 let workflowSubView: WorkflowSubView = 'overview';
@@ -2176,14 +2175,14 @@ function renderTodayTab(): string {
             title: '图书馆空位',
             val: cp.seats ? `${cp.seats.free}/${cp.seats.seats}` : '待查询',
             sub: cp.seats ? `${esc(cp.seats.campus)}校区 · 实时余量` : '点击进入空位查询',
-            attrs: `data-action="goto-campus-live-section" data-section="life" data-focus="seats"`,
+            attrs: `data-action="goto-campus-live-section" data-section="seats"`,
           },
           {
             id: 'card',
             title: '一卡通余额',
             val: cp.card?.total != null ? `¥${cp.card.total}` : '待查询',
             sub: '校园消费与流水',
-            attrs: `data-action="goto-campus-live-section" data-section="life" data-focus="card"`,
+            attrs: `data-action="goto-campus-live-section" data-section="card"`,
           },
           {
             id: 'edu',
@@ -2502,7 +2501,6 @@ function renderLinkCard(item: LinkItem): string {
 
 interface LiveToolMeta {
   section: LiveSection;
-  focus?: 'seats' | 'card';
   label: string;
   webUrl: string;
 }
@@ -2512,8 +2510,8 @@ function getLiveToolMeta(url: string): LiveToolMeta | null {
   if (/canvas\.tongji\.edu\.cn/.test(u)) return { section: 'canvas', label: '课程列表', webUrl: 'https://canvas.tongji.edu.cn' };
   if (/^https?:\/\/1\.tongji\.edu\.cn/.test(u)) return { section: 'timetable', label: '课表/公告', webUrl: 'https://1.tongji.edu.cn' };
   if (/lib\.tongji\.edu\.cn/.test(u)) return { section: 'library', label: '馆藏检索', webUrl: 'https://www.lib.tongji.edu.cn' };
-  if (/space\.tongji\.edu\.cn/.test(u)) return { section: 'life', focus: 'seats', label: '查空位', webUrl: 'https://space.tongji.edu.cn/h5/#/home' };
-  if (/yikatong\.tongji\.edu\.cn/.test(u)) return { section: 'life', focus: 'card', label: '查余额', webUrl: 'https://yikatong.tongji.edu.cn/' };
+  if (/space\.tongji\.edu\.cn/.test(u)) return { section: 'seats', label: '查空位', webUrl: 'https://space.tongji.edu.cn/h5/#/home' };
+  if (/yikatong\.tongji\.edu\.cn/.test(u)) return { section: 'card', label: '查余额', webUrl: 'https://yikatong.tongji.edu.cn/' };
   return null;
 }
 
@@ -2546,7 +2544,7 @@ function renderChromeShortcutTile(
   const targetUrl = item.openUrl || item.url;
   const live = getLiveToolMeta(item.url);
   const mainAction = live
-    ? `data-action="goto-live-sec" data-section="${live.section}"${live.focus ? ` data-focus="${live.focus}"` : ''}`
+    ? `data-action="goto-live-sec" data-section="${live.section}"`
     : `data-action="open-link" data-url="${esc(targetUrl)}"`;
   const tip = (item.description || '').trim() || item.name;
   const dragAttrs = orderCtx
@@ -2894,72 +2892,72 @@ function renderCampusLiveSubView(cp: CampusState): string {
         }
       </section>
     `;
+  } else if (activeLiveSection === 'seats') {
+    sectionHtml = `
+      <section class="ed-section stack">
+        <div class="ed-head">
+          <h2 class="ed-h2">图书馆空闲座位</h2>
+          <button class="text-link" data-action="campus-login" data-service="space" ${busy || loginRunning ? 'disabled' : ''}>空间扫码</button>
+        </div>
+        <div class="row">
+          ${renderDropdownTrigger('seat-campus', `${seatCampus}校区`)}
+          <input class="input" id="seat-floor" style="width:108px" placeholder="楼层（可选）" value="${esc(seatFloor)}" />
+          ${renderDropdownTrigger('seat-cat', ({ normal: '普通座位', research: '研学室', all: '全部类型' } as Record<string, string>)[seatCategory] || '普通座位')}
+          <button class="btn btn-sm btn-primary" data-action="query-seats" ${busy ? 'disabled' : ''}>查询</button>
+        </div>
+        ${
+          cp.seats
+            ? `<div class="stack-sm" style="max-height:340px;overflow-y:auto">
+                 <div class="row">
+                   <span class="badge green num">${esc(cp.seats.campus)} 空闲 ${cp.seats.free} / 总计 ${cp.seats.seats}</span>
+                   ${cp.seats.checkedAt ? `<span class="muted num">更新于 ${esc(cp.seats.checkedAt)}</span>` : ''}
+                 </div>
+                 ${(cp.seats.rooms || [])
+                   .map(
+                     (r) => `
+                       <div class="file-row">
+                         <span>${esc(r.floor ? `${r.floor} · ` : '')}${esc(r.name)}</span>
+                         <span class="badge num ${r.free > 10 ? 'green' : r.free > 0 ? 'amber' : ''}">空 ${r.free}${r.total ? `/${r.total}` : ''}</span>
+                       </div>
+                     `,
+                   )
+                   .join('')}
+               </div>`
+            : `<div class="muted">点击「查询」通过后台独立浏览器读取当前空闲座位（约需 5-8 秒）</div>`
+        }
+      </section>
+    `;
   } else {
     sectionHtml = `
-      <div class="editorial-grid">
-        <section class="ed-section stack">
-          <div class="ed-head">
-            <h2 class="ed-h2">图书馆空闲座位</h2>
-            <button class="text-link" data-action="campus-login" data-service="space" ${busy || loginRunning ? 'disabled' : ''}>空间扫码</button>
+      <section class="ed-section stack">
+        <div class="ed-head">
+          <h2 class="ed-h2">一卡通余额与最近流水</h2>
+          <div class="row" style="gap:12px">
+            <button class="text-link" data-action="campus-login" data-service="card" ${busy || loginRunning ? 'disabled' : ''}>一卡通扫码</button>
+            <button class="text-link" data-action="query-card" ${busy ? 'disabled' : ''}>查余额与流水</button>
           </div>
-          <div class="row">
-            ${renderDropdownTrigger('seat-campus', `${seatCampus}校区`)}
-            <input class="input" id="seat-floor" style="width:108px" placeholder="楼层（可选）" value="${esc(seatFloor)}" />
-            ${renderDropdownTrigger('seat-cat', ({ normal: '普通座位', research: '研学室', all: '全部类型' } as Record<string, string>)[seatCategory] || '普通座位')}
-            <button class="btn btn-sm btn-primary" data-action="query-seats" ${busy ? 'disabled' : ''}>查询</button>
-          </div>
-          ${
-            cp.seats
-              ? `<div class="stack-sm" style="max-height:260px;overflow-y:auto">
-                   <div class="row">
-                     <span class="badge green num">${esc(cp.seats.campus)} 空闲 ${cp.seats.free} / 总计 ${cp.seats.seats}</span>
-                     ${cp.seats.checkedAt ? `<span class="muted num">更新于 ${esc(cp.seats.checkedAt)}</span>` : ''}
-                   </div>
-                   ${(cp.seats.rooms || [])
-                     .map(
-                       (r) => `
-                         <div class="file-row">
-                           <span>${esc(r.floor ? `${r.floor} · ` : '')}${esc(r.name)}</span>
-                           <span class="badge num ${r.free > 10 ? 'green' : r.free > 0 ? 'amber' : ''}">空 ${r.free}${r.total ? `/${r.total}` : ''}</span>
-                         </div>
-                       `,
-                     )
-                     .join('')}
-                 </div>`
-              : `<div class="muted">点击「查询」通过后台独立浏览器读取当前空闲座位（约需 5-8 秒）</div>`
-          }
-        </section>
-
-        <section class="ed-section stack">
-          <div class="ed-head">
-            <h2 class="ed-h2">一卡通余额与最近流水</h2>
-            <div class="row" style="gap:12px">
-              <button class="text-link" data-action="campus-login" data-service="card" ${busy || loginRunning ? 'disabled' : ''}>一卡通扫码</button>
-              <button class="text-link" data-action="query-card" ${busy ? 'disabled' : ''}>查余额与流水</button>
-            </div>
-          </div>
-          ${
-            cp.card
-              ? `<div class="stack-sm">
-                   <div class="row">
-                     <span class="badge green num" style="font-size:13px">账户余额 ¥${cp.card.total ?? '--'}</span>
-                     ${cp.card.checkedAtDisplay ? `<span class="muted num">更新于 ${esc(cp.card.checkedAtDisplay)}</span>` : ''}
-                   </div>
-                   ${
-                     (cp.card.transactions?.rows || []).length > 0
-                       ? `<div class="file-list" style="max-height:220px">
-                            ${(cp.card.transactions?.rows || [])
-                              .slice(0, 12)
-                              .map((r) => `<div class="file-row"><span>${esc(r.slice(0, 3).join(' · '))}</span><span class="muted num">${esc(r.slice(3).join(' '))}</span></div>`)
-                              .join('')}
-                          </div>`
-                       : `<div class="muted">已获取账户余额（当前页无最近消费流水表格行）</div>`
-                   }
-                 </div>`
-              : `<div class="muted">一卡通无公开直连接口，点击「查余额与流水」将通过后台浏览器自动读取</div>`
-          }
-        </section>
-      </div>
+        </div>
+        ${
+          cp.card
+            ? `<div class="stack-sm">
+                 <div class="row">
+                   <span class="badge green num" style="font-size:13px">账户余额 ¥${cp.card.total ?? '--'}</span>
+                   ${cp.card.checkedAtDisplay ? `<span class="muted num">更新于 ${esc(cp.card.checkedAtDisplay)}</span>` : ''}
+                 </div>
+                 ${
+                   (cp.card.transactions?.rows || []).length > 0
+                     ? `<div class="file-list" style="max-height:320px">
+                          ${(cp.card.transactions?.rows || [])
+                            .slice(0, 12)
+                            .map((r) => `<div class="file-row"><span>${esc(r.slice(0, 3).join(' · '))}</span><span class="muted num">${esc(r.slice(3).join(' '))}</span></div>`)
+                            .join('')}
+                        </div>`
+                     : `<div class="muted">已获取账户余额（当前页无最近消费流水表格行）</div>`
+                 }
+               </div>`
+            : `<div class="muted">一卡通无公开直连接口，点击「查余额与流水」将通过后台浏览器自动读取</div>`
+        }
+      </section>
     `;
   }
 
@@ -2995,10 +2993,8 @@ function renderCampusTab(): string {
     canvas: { title: 'Canvas 课程列表', url: 'https://canvas.tongji.edu.cn' },
     timetable: { title: '1系统 · 课表与公告', url: 'https://1.tongji.edu.cn' },
     library: { title: '图书馆 · 馆藏与借阅', url: 'https://www.lib.tongji.edu.cn' },
-    life:
-      activeLifeFocus === 'card'
-        ? { title: '一卡通与空间座位', url: 'https://yikatong.tongji.edu.cn/' }
-        : { title: '空间座位与一卡通', url: 'https://space.tongji.edu.cn/h5/#/home' },
+    seats: { title: '空间座位预约', url: 'https://space.tongji.edu.cn/h5/#/home' },
+    card: { title: '一卡通余额与流水', url: 'https://yikatong.tongji.edu.cn/' },
   };
   const curLive = liveWebUrls[activeLiveSection] || liveWebUrls.canvas;
 
@@ -3877,9 +3873,6 @@ async function handleAction(btn: HTMLElement) {
     if (campusSubView !== 'live') pendingViewAnim = 'view-enter-fade';
     campusSubView = 'live';
     activeLiveSection = (btn.dataset.section as LiveSection) || 'canvas';
-    if (btn.dataset.focus === 'card' || btn.dataset.focus === 'seats') {
-      activeLifeFocus = btn.dataset.focus;
-    }
     render();
   } else if (action === 'toggle-manage-links') {
     manageLinksMode = !manageLinksMode;
