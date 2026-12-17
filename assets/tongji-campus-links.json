@@ -16,104 +16,6 @@
   },
   "categories": [
     {
-      "id": "teaching",
-      "title": "教务与校内课",
-      "note": "在浏览器中打开",
-      "items": [
-        {
-          "name": "1系统",
-          "description": "教学一体化：选课、成绩、培养计划",
-          "url": "https://1.tongji.edu.cn"
-        },
-        {
-          "name": "Canvas",
-          "description": "课程作业、课件与提交状态",
-          "url": "https://canvas.tongji.edu.cn",
-          "keywords": "canvas lms 作业 课程 提交"
-        },
-        {
-          "name": "智慧教学媒体",
-          "description": "看录课与课件（look）",
-          "url": "https://look.tongji.edu.cn"
-        },
-        {
-          "name": "物理实验教学中心",
-          "description": "大物实验选课、讲义与成绩",
-          "url": "https://mphylab.tongji.edu.cn/page/home/index"
-        },
-        {
-          "name": "全自动大物实验",
-          "description": "输入数据生成实验报告 PDF",
-          "url": "https://lab.tongji.sh",
-          "keywords": "lab 大物 大雾 物理实验 报告 typst 不确定度"
-        },
-        {
-          "name": "ilab 虚拟实验",
-          "description": "虚拟实验平台",
-          "url": "https://www.ilab-x.com/"
-        }
-      ]
-    },
-    {
-      "id": "exam",
-      "title": "考试与语言",
-      "note": "报名与成绩查询入口",
-      "items": [
-        {
-          "name": "四六级报名",
-          "description": "CET 报名与准考证打印",
-          "url": "https://cet-bm.neea.edu.cn/",
-          "keywords": "cet 四六级 四级 六级 英语 报名 准考证"
-        },
-        {
-          "name": "四六级成绩查询",
-          "description": "CET 成绩与成绩单",
-          "url": "https://cet.neea.edu.cn/",
-          "keywords": "cet 四六级 四级 六级 成绩 分数"
-        },
-        {
-          "name": "国家普通话水平测试",
-          "description": "报名与证书查询",
-          "url": "https://bm.cltt.org/",
-          "keywords": "普通话 二甲 证书 报名 测试"
-        }
-      ]
-    },
-    {
-      "id": "mooc",
-      "title": "在线课程平台",
-      "note": "校外平台，账号多为学校统一导入",
-      "items": [
-        {
-          "name": "学习通",
-          "description": "超星：课程资料、作业、签到",
-          "url": "https://i.chaoxing.com/base?ws=1"
-        },
-        {
-          "name": "中国大学 MOOC",
-          "description": "icourse163：慕课课程与测验",
-          "url": "https://www.icourse163.org/home.htm"
-        },
-        {
-          "name": "智慧树",
-          "description": "在线课程、见面课与作业",
-          "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center"
-        },
-        {
-          "name": "NeoSchool",
-          "description": "国际化课程：直播授课、作业提交与回放",
-          "url": "https://www.neoschool.com",
-          "keywords": "neoschool neoscholar 国际化 拔尖 科研训练 直播 回放 全英文 教授"
-        },
-        {
-          "name": "FiF 智慧教学平台",
-          "description": "外语课程：听说训练、作业与在线测试",
-          "url": "https://www.fifedu.com/",
-          "keywords": "fif fifedu 外研 外研社 外研讯飞 大学英语 听说 口语 听力 测试 视听说"
-        }
-      ]
-    },
-    {
       "id": "campus",
       "title": "校园服务",
       "note": "在浏览器中打开",
@@ -168,14 +70,7 @@
           "name": "一卡通",
           "description": "校园卡余额、流水与挂失服务",
           "url": "https://yikatong.tongji.edu.cn/"
-        }
-      ]
-    },
-    {
-      "id": "life",
-      "title": "缴费与生活",
-      "note": "在浏览器中打开",
-      "items": [
+        },
         {
           "name": "财务处缴费",
           "description": "学费、住宿费及其他费用",
@@ -190,6 +85,115 @@
           "name": "后勤报修",
           "description": "报修、宽带、投诉",
           "url": "https://tjhq.tongji.edu.cn"
+        },
+        {
+          "name": "学信网",
+          "description": "学籍学历查询、在线验证报告",
+          "url": "https://www.chsi.com.cn"
+        }
+      ]
+    },
+    {
+      "id": "intra_course",
+      "title": "校内课程",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "1系统",
+          "description": "教学一体化：选课、成绩、培养计划",
+          "url": "https://1.tongji.edu.cn"
+        },
+        {
+          "name": "Canvas",
+          "description": "课程作业、课件与提交状态",
+          "url": "https://canvas.tongji.edu.cn",
+          "keywords": "canvas lms 作业 课程 提交"
+        },
+        {
+          "name": "智慧教学媒体",
+          "description": "看录课与课件（look）",
+          "url": "https://look.tongji.edu.cn"
+        },
+        {
+          "name": "物理实验教学中心",
+          "description": "大物实验选课、讲义与成绩",
+          "url": "https://mphylab.tongji.edu.cn/page/home/index"
+        },
+        {
+          "name": "ilab 虚拟实验",
+          "description": "虚拟实验平台",
+          "url": "https://www.ilab-x.com/"
+        }
+      ]
+    },
+    {
+      "id": "extra_course",
+      "title": "校外课程",
+      "note": "校外平台，账号多为学校统一导入",
+      "items": [
+        {
+          "name": "学习通",
+          "description": "超星：课程资料、作业、签到",
+          "url": "https://i.chaoxing.com/base?ws=1"
+        },
+        {
+          "name": "中国大学 MOOC",
+          "description": "icourse163：慕课课程与测验",
+          "url": "https://www.icourse163.org/home.htm"
+        },
+        {
+          "name": "智慧树",
+          "description": "在线课程、见面课与作业",
+          "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center"
+        },
+        {
+          "name": "NeoSchool",
+          "description": "国际化课程：直播授课、作业提交与回放",
+          "url": "https://www.neoschool.com",
+          "keywords": "neoschool neoscholar 国际化 拔尖 科研训练 直播 回放 全英文 教授"
+        },
+        {
+          "name": "FiF 智慧教学平台",
+          "description": "外语课程：听说训练、作业与在线测试",
+          "url": "https://www.fifedu.com/",
+          "keywords": "fif fifedu 外研 外研社 外研讯飞 大学英语 听说 口语 听力 测试 视听说"
+        }
+      ]
+    },
+    {
+      "id": "exam",
+      "title": "考试网站",
+      "note": "报名与成绩查询入口",
+      "items": [
+        {
+          "name": "四六级报名",
+          "description": "CET 报名与准考证打印",
+          "url": "https://cet-bm.neea.edu.cn/",
+          "keywords": "cet 四六级 四级 六级 英语 报名 准考证"
+        },
+        {
+          "name": "四六级成绩查询",
+          "description": "CET 成绩与成绩单",
+          "url": "https://cet.neea.edu.cn/",
+          "keywords": "cet 四六级 四级 六级 成绩 分数"
+        },
+        {
+          "name": "国家普通话水平测试",
+          "description": "报名与证书查询",
+          "url": "https://bm.cltt.org/",
+          "keywords": "普通话 二甲 证书 报名 测试"
+        }
+      ]
+    },
+    {
+      "id": "competition",
+      "title": "赛事网站",
+      "note": "在浏览器中打开",
+      "items": [
+        {
+          "name": "职业规划大赛",
+          "description": "全国大学生职业规划大赛报名",
+          "url": "https://zgs.chsi.com.cn/center/enterprise/signup"
         }
       ]
     },
@@ -231,28 +235,17 @@
       ]
     },
     {
-      "id": "career",
-      "title": "升学与就业",
-      "note": "在浏览器中打开",
-      "items": [
-        {
-          "name": "学信网",
-          "description": "学籍学历查询、在线验证报告",
-          "url": "https://www.chsi.com.cn"
-        },
-        {
-          "name": "职业规划大赛",
-          "description": "全国大学生职业规划大赛报名",
-          "url": "https://zgs.chsi.com.cn/center/enterprise/signup"
-        }
-      ]
-    },
-    {
-      "id": "course",
-      "title": "选课与规划",
+      "id": "third_party",
+      "title": "第三方工具",
       "note": "第三方站点，请勿在此输入统一认证密码",
       "thirdParty": true,
       "items": [
+        {
+          "name": "全自动大物实验",
+          "description": "输入数据生成实验报告 PDF",
+          "url": "https://lab.tongji.sh",
+          "keywords": "lab 大物 大雾 物理实验 报告 typst 不确定度"
+        },
         {
           "name": "YOURTJ 选课社区",
           "description": "匿名选课评价",
@@ -409,7 +402,7 @@
       "name": "1系统",
       "url": "https://1.tongji.edu.cn",
       "description": "教学一体化：选课、成绩、培养计划",
-      "group": "教务与校内课",
+      "group": "校内课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -417,7 +410,7 @@
       "name": "Canvas",
       "url": "https://canvas.tongji.edu.cn",
       "description": "课程作业、课件与提交状态",
-      "group": "教务与校内课",
+      "group": "校内课程",
       "kind": "插件快捷入口",
       "keywords": "canvas lms 作业 课程 提交"
     },
@@ -425,7 +418,7 @@
       "name": "智慧教学媒体",
       "url": "https://look.tongji.edu.cn",
       "description": "看录课与课件（look）",
-      "group": "教务与校内课",
+      "group": "校内课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -433,7 +426,7 @@
       "name": "物理实验教学中心",
       "url": "https://mphylab.tongji.edu.cn/page/home/index",
       "description": "大物实验选课、讲义与成绩",
-      "group": "教务与校内课",
+      "group": "校内课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -441,7 +434,7 @@
       "name": "全自动大物实验",
       "url": "https://lab.tongji.sh",
       "description": "输入数据生成实验报告 PDF",
-      "group": "教务与校内课",
+      "group": "第三方工具",
       "kind": "插件快捷入口",
       "keywords": "lab 大物 大雾 物理实验 报告 typst 不确定度"
     },
@@ -449,7 +442,7 @@
       "name": "ilab 虚拟实验",
       "url": "https://www.ilab-x.com/",
       "description": "虚拟实验平台",
-      "group": "教务与校内课",
+      "group": "校内课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -457,7 +450,7 @@
       "name": "四六级报名",
       "url": "https://cet-bm.neea.edu.cn/",
       "description": "CET 报名与准考证打印",
-      "group": "考试与语言",
+      "group": "考试网站",
       "kind": "插件快捷入口",
       "keywords": "cet 四六级 四级 六级 英语 报名 准考证"
     },
@@ -465,7 +458,7 @@
       "name": "四六级成绩查询",
       "url": "https://cet.neea.edu.cn/",
       "description": "CET 成绩与成绩单",
-      "group": "考试与语言",
+      "group": "考试网站",
       "kind": "插件快捷入口",
       "keywords": "cet 四六级 四级 六级 成绩 分数"
     },
@@ -473,7 +466,7 @@
       "name": "国家普通话水平测试",
       "url": "https://bm.cltt.org/",
       "description": "报名与证书查询",
-      "group": "考试与语言",
+      "group": "考试网站",
       "kind": "插件快捷入口",
       "keywords": "普通话 二甲 证书 报名 测试"
     },
@@ -481,7 +474,7 @@
       "name": "学习通",
       "url": "https://i.chaoxing.com/base?ws=1",
       "description": "超星：课程资料、作业、签到",
-      "group": "在线课程平台",
+      "group": "校外课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -489,7 +482,7 @@
       "name": "中国大学 MOOC",
       "url": "https://www.icourse163.org/home.htm",
       "description": "icourse163：慕课课程与测验",
-      "group": "在线课程平台",
+      "group": "校外课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -497,7 +490,7 @@
       "name": "智慧树",
       "url": "https://hike-teaching-center.polymas.com/stu-hike/agent-course-hike/ai-course-center",
       "description": "在线课程、见面课与作业",
-      "group": "在线课程平台",
+      "group": "校外课程",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -505,7 +498,7 @@
       "name": "NeoSchool",
       "url": "https://www.neoschool.com",
       "description": "国际化课程：直播授课、作业提交与回放",
-      "group": "在线课程平台",
+      "group": "校外课程",
       "kind": "插件快捷入口",
       "keywords": "neoschool neoscholar 国际化 拔尖 科研训练 直播 回放 全英文 教授"
     },
@@ -513,7 +506,7 @@
       "name": "FiF 智慧教学平台",
       "url": "https://www.fifedu.com/",
       "description": "外语课程：听说训练、作业与在线测试",
-      "group": "在线课程平台",
+      "group": "校外课程",
       "kind": "插件快捷入口",
       "keywords": "fif fifedu 外研 外研社 外研讯飞 大学英语 听说 口语 听力 测试 视听说"
     },
@@ -585,7 +578,7 @@
       "name": "财务处缴费",
       "url": "https://paycwc.tongji.edu.cn/payment/",
       "description": "学费、住宿费及其他费用",
-      "group": "缴费与生活",
+      "group": "校园服务",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -593,7 +586,7 @@
       "name": "宿舍购电",
       "url": "http://goudian.tongji.edu.cn/",
       "description": "查电费余额、充值",
-      "group": "缴费与生活",
+      "group": "校园服务",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -601,7 +594,7 @@
       "name": "后勤报修",
       "url": "https://tjhq.tongji.edu.cn",
       "description": "报修、宽带、投诉",
-      "group": "缴费与生活",
+      "group": "校园服务",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -657,7 +650,7 @@
       "name": "学信网",
       "url": "https://www.chsi.com.cn",
       "description": "学籍学历查询、在线验证报告",
-      "group": "升学与就业",
+      "group": "校园服务",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -665,7 +658,7 @@
       "name": "职业规划大赛",
       "url": "https://zgs.chsi.com.cn/center/enterprise/signup",
       "description": "全国大学生职业规划大赛报名",
-      "group": "升学与就业",
+      "group": "赛事网站",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -673,7 +666,7 @@
       "name": "YOURTJ 选课社区",
       "url": "https://xk.yourtj.de/",
       "description": "匿名选课评价",
-      "group": "选课与规划",
+      "group": "第三方工具",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -681,7 +674,7 @@
       "name": "YourTJ 论坛",
       "url": "https://f.yourtj.de",
       "description": "选课、课程、校园话题讨论",
-      "group": "选课与规划",
+      "group": "第三方工具",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -689,7 +682,7 @@
       "name": "通济 选课系统",
       "url": "https://course.f1justin.com/",
       "description": "课程筛选工具",
-      "group": "选课与规划",
+      "group": "第三方工具",
       "kind": "插件快捷入口",
       "keywords": ""
     },
@@ -697,7 +690,7 @@
       "name": "同济排课助手",
       "url": "https://xk.xialing.icu/",
       "description": "模拟选课流程",
-      "group": "选课与规划",
+      "group": "第三方工具",
       "kind": "插件快捷入口",
       "keywords": ""
     },

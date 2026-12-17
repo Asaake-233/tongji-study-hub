@@ -69,6 +69,29 @@ interface PromptItem {
   setting: string;
   prompt: string;
   relPath: string;
+  isBuiltin?: boolean;
+  isCustom?: boolean;
+}
+
+interface NbPromptItem {
+  id: string;
+  title: string;
+  text: string;
+}
+
+interface WfQuickItem {
+  id: string;
+  kind: 'prompt' | 'link';
+  title: string;
+  desc?: string;
+  text?: string;
+  url?: string;
+}
+
+interface WfConfig {
+  aiIds: string[];
+  nbIds: string[];
+  quickItems: WfQuickItem[];
 }
 
 interface CacheItem {
@@ -99,11 +122,20 @@ interface LinkCategory {
   items: LinkItem[];
 }
 
+interface AllLinkCategory {
+  id: string;
+  title: string;
+  note: string;
+  thirdParty?: boolean;
+  count: number;
+}
+
 interface LinksView {
   authEntry: { name: string; url: string };
   totalCount: number;
   pinned: LinkItem[];
   categories: LinkCategory[];
+  allCategories?: AllLinkCategory[];
 }
 
 interface LessonItem {
@@ -125,6 +157,7 @@ interface CanvasCourse {
   term: string;
   teachers: string[];
   linkedUnit?: string;
+  linkedUnits?: string[];
 }
 
 interface CanvasAssignment {
@@ -137,6 +170,7 @@ interface CanvasAssignment {
   submitted: boolean;
   htmlUrl: string;
   linkedUnit?: string;
+  linkedUnits?: string[];
 }
 
 interface LibraryLoan {
@@ -195,6 +229,8 @@ interface DashboardState {
   recentUnits: UnitSummary[];
   detail: UnitDetail | null;
   prompts: PromptItem[];
+  nbPrompts: NbPromptItem[];
+  wfConfigs: Record<string, WfConfig>;
   caches: { items: CacheItem[]; totalFiles: number; totalMb: number };
   inbox: { count: number; proposals: InboxProposal[] };
   campus: CampusState;
@@ -225,6 +261,14 @@ type IconName =
   | 'creditCard'
   | 'arrowUpRight'
   | 'chevronRight'
+  | 'chevronDown'
+  | 'arrowUp'
+  | 'checkCircle'
+  | 'alertCircle'
+  | 'eye'
+  | 'compass'
+  | 'edit'
+  | 'arrowDown'
   | 'shield';
 
 const ICON_PATHS: Record<IconName, string> = {
@@ -251,6 +295,14 @@ const ICON_PATHS: Record<IconName, string> = {
   creditCard: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
   arrowUpRight: '<line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/>',
   chevronRight: '<polyline points="9 18 15 12 9 6"/>',
+  chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+  arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/>',
+  alertCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 
@@ -328,6 +380,8 @@ let state: DashboardState = {
   recentUnits: [],
   detail: null,
   prompts: [],
+  nbPrompts: NB_PROMPTS.map((x) => ({ ...x })),
+  wfConfigs: {},
   caches: { items: [], totalFiles: 0, totalMb: 0 },
   inbox: { count: 0, proposals: [] },
   campus: EMPTY_CAMPUS,
@@ -341,7 +395,17 @@ let loginRunning = false;
 let loginMessage = '';
 let loginPollTimer: ReturnType<typeof setInterval> | null = null;
 let pendingAfterLogin: null | 'seats' | 'card' = null;
-let toast: { text: string; isErr?: boolean } | null = null;
+
+interface ToastState {
+  id: number;
+  text: string;
+  isErr?: boolean;
+  exiting?: boolean;
+}
+let toast: ToastState | null = null;
+let toastSeq = 0;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastExitTimer: ReturnType<typeof setTimeout> | null = null;
 
 type LiveSection = 'canvas' | 'timetable' | 'library' | 'life';
 type WorkflowFocus = 'wf-01' | 'wf-02' | 'wf-03' | 'wf-04' | 'all-prompts';
@@ -357,6 +421,7 @@ const TAB_ORDER: Record<Tab, number> = {
 // UI view states
 let campusSubView: CampusSubView = 'links';
 let activeCampusCat = 'pinned';
+let activeAnchorCat = '';
 let activeLiveSection: LiveSection = 'canvas';
 let activeLifeFocus: 'seats' | 'card' = 'seats';
 let manageLinksMode = false;
@@ -366,12 +431,43 @@ let activeWorkflow: WorkflowFocus = 'wf-01';
 let lastTabIndex = 0;
 let pendingViewAnim: '' | 'view-enter-right' | 'view-enter-left' | 'view-enter-fade' = '';
 let linkSearch = '';
-let showBookmarkForm = false;
+let bmEditId = '';
+let bmOldUrl = '';
 let bmName = '';
 let bmUrl = '';
 let bmDesc = '';
-let bmGroup = '个人收藏';
+let bmGroup = '校园服务';
 let bmPin = true;
+
+let newCatTitle = '';
+let catEditId = '';
+let catEditTitle = '';
+
+let syncModalCourseId = '';
+let syncModalCourseName = '';
+let syncModalDownload = true;
+let syncModalStayTab = 'campus';
+let syncModalMode: 'sync' | 'links' = 'sync';
+let syncSelectedUnits = new Set<string>();
+let syncNewFolderName = '';
+
+let aiEditId = '';
+let aiEditTitle = '';
+let aiEditScope = '';
+let aiEditSetting = '';
+let aiEditPrompt = '';
+
+let nbEditId = '';
+let nbEditTitle = '';
+let nbEditText = '';
+
+let wfAddId = '';
+let wfAddMode: 'bind_ai' | 'bind_nb' | 'custom_prompt' | 'custom_link' = 'bind_ai';
+let wfAddBindPromptId = '';
+let wfAddTitle = '';
+let wfAddDesc = '';
+let wfAddText = '';
+let wfAddUrl = '';
 
 let seatCampus = '嘉定';
 let seatFloor = '';
@@ -386,20 +482,62 @@ let libSearchResults: {
 } | null = null;
 let libHoldingsMap: Record<string, { callNo: string; location: string; status: string; shelf: string }[]> = {};
 
-let showNewForm = false;
 let newKind = 'course';
 let newName = '';
 let selectedPromptId = '';
-let confirmCleanRel = '';
-let confirmPackUnit = '';
-let confirmLogout = false;
-let confirmDeleteLinkUrl = '';
-let confirmDeleteLinkId = '';
-let confirmDeleteScope = '';
 let selectedInboxSrcs = new Set<string>();
 
+type OverlayState =
+  | { type: 'modal-logout' }
+  | { type: 'modal-clean'; cacheRel: string; count: number; mb: number }
+  | { type: 'modal-delete-link'; url: string; id: string; name: string }
+  | { type: 'modal-pack-nb'; unitId: string }
+  | { type: 'modal-canvas-sync' }
+  | { type: 'modal-delete-prompt'; kind: 'ai' | 'nb'; id: string; title: string }
+  | { type: 'drawer-bookmark' }
+  | { type: 'drawer-manage-categories' }
+  | { type: 'drawer-new-unit' }
+  | { type: 'drawer-prompt'; promptId: string }
+  | { type: 'drawer-ai-prompt' }
+  | { type: 'drawer-nb-prompt' }
+  | { type: 'drawer-wf-add' }
+  | { type: 'drawer-handoff'; unitName: string; unitId: string; content: string };
+
+let activeOverlay: OverlayState | null = null;
+let overlayClosingTimer: ReturnType<typeof setTimeout> | null = null;
+
+interface DropdownItem {
+  id: string;
+  label: string;
+  sub?: string;
+  value?: string;
+  url?: string;
+  target?: string;
+  divider?: boolean;
+  sectionLabel?: string;
+  selected?: boolean;
+}
+interface DropdownSession {
+  id: string;
+  items: DropdownItem[];
+  focusedIdx: number;
+  hoverMode: boolean;
+  onSelect: (item: DropdownItem) => void;
+}
+let activeDropdown: DropdownSession | null = null;
+let dropdownCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let dropdownHoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
+let dropdownHoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
 const root = document.getElementById('app')!;
+const overlayRoot = document.getElementById('overlay-root')!;
+const dropdownRoot = document.getElementById('dropdown-root')!;
+const toastRoot = document.getElementById('toast-root')!;
+const tooltipRoot = document.getElementById('tooltip-root')!;
+const backToTopBtn = document.getElementById('back-to-top') as HTMLButtonElement;
 const scrollPositions = new Map<string, { top: number; left: number }>();
+const revealedKeys = new Set<string>();
+let revealObserver: IntersectionObserver | null = null;
 
 interface SegSpringState {
   x: number;
@@ -410,9 +548,77 @@ interface SegSpringState {
 }
 const segStates = new Map<string, SegSpringState>();
 
+function prefersReducedMotion(): boolean {
+  return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+function isCoarsePointer(): boolean {
+  return !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+
+function updateAnchorSpy() {
+  if (state.tab !== 'campus' || campusSubView !== 'links' || linkSearch.trim()) return;
+  const blocks = root.querySelectorAll<HTMLElement>('[data-dir-cat]');
+  if (!blocks.length) return;
+  let currentId = blocks[0].dataset.dirCat || '';
+  for (const b of blocks) {
+    const rect = b.getBoundingClientRect();
+    if (rect.top <= 140) {
+      currentId = b.dataset.dirCat || currentId;
+    } else {
+      break;
+    }
+  }
+  if (currentId && currentId !== activeAnchorCat) {
+    activeAnchorCat = currentId;
+    for (const pill of root.querySelectorAll<HTMLElement>('.anchor-pill[data-cat-id]')) {
+      pill.classList.toggle('active', pill.dataset.catId === activeAnchorCat);
+    }
+  }
+}
+
 function syncScrollChrome() {
   const tb = document.getElementById('topbar');
-  if (tb) tb.classList.toggle('scrolled', window.scrollY > 4);
+  if (tb) tb.classList.toggle('scrolled', window.scrollY > 48);
+  if (backToTopBtn) backToTopBtn.classList.toggle('visible', window.scrollY > 360);
+  updateAnchorSpy();
+}
+
+function syncScrollReveal() {
+  const nodes = root.querySelectorAll<HTMLElement>('[data-reveal-key]');
+  if (!nodes.length) return;
+  const reduced = prefersReducedMotion();
+  if (reduced || typeof IntersectionObserver === 'undefined') {
+    for (const el of nodes) {
+      const k = el.dataset.revealKey || '';
+      if (k) revealedKeys.add(k);
+      el.classList.add('revealed');
+    }
+    return;
+  }
+  if (!revealObserver) {
+    revealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target as HTMLElement;
+          const k = el.dataset.revealKey || '';
+          if (k) revealedKeys.add(k);
+          el.classList.add('revealed');
+          revealObserver?.unobserve(el);
+        }
+      },
+      { threshold: 0.12 },
+    );
+  }
+  for (const el of nodes) {
+    const k = el.dataset.revealKey || '';
+    if (k && revealedKeys.has(k)) {
+      el.classList.add('revealed');
+    } else {
+      revealObserver.observe(el);
+    }
+  }
 }
 
 function syncSegmentedControls(instant = false) {
@@ -507,7 +713,11 @@ function syncSegmentedControls(instant = false) {
 }
 
 window.addEventListener('scroll', syncScrollChrome, { passive: true });
-window.addEventListener('resize', () => syncSegmentedControls(true), { passive: true });
+window.addEventListener('resize', () => {
+  syncSegmentedControls(true);
+  closeDropdown(true);
+  hideTooltip();
+}, { passive: true });
 
 function saveScrollPositions() {
   for (const el of root.querySelectorAll<HTMLElement>('[data-scroll-key]')) {
@@ -541,15 +751,1042 @@ function cleanCopy(s: unknown): string {
   return String(s ?? '').replace(/[!！]+/g, '').trim();
 }
 
-function showToast(text: string, isErr = false) {
-  toast = { text: cleanCopy(text), isErr };
-  render();
-  setTimeout(() => {
-    if (toast && toast.text === cleanCopy(text)) {
-      toast = null;
-      render();
+function renderToastRoot() {
+  const hasAlerts = loginRunning || (busy && !!busyText) || !!toast;
+  if (!hasAlerts) {
+    toastRoot.innerHTML = '';
+    return;
+  }
+  toastRoot.innerHTML = `
+    ${
+      loginRunning
+        ? `<div class="toast">
+             <div class="toast-main">
+               <span class="spin-ring" aria-hidden="true"></span>
+               <span class="toast-text">${esc(cleanCopy(loginMessage) || '已弹出独立 Chrome 扫码窗口，请使用微信扫码，完成后窗口自动收起')}</span>
+             </div>
+             <button class="btn btn-sm" data-action="campus-login-cancel">取消扫码</button>
+           </div>`
+        : ''
     }
-  }, 4500);
+    ${
+      busy && busyText
+        ? `<div class="toast">
+             <div class="toast-main">
+               <span class="spin-ring" aria-hidden="true"></span>
+               <span class="toast-text">${esc(cleanCopy(busyText))}</span>
+             </div>
+           </div>`
+        : ''
+    }
+    ${
+      toast
+        ? `<div class="toast ${toast.isErr ? 'err' : 'ok'} ${toast.exiting ? 'exiting' : ''}" data-toast-id="${toast.id}">
+             <div class="toast-main">
+               <span class="toast-icon">${toast.isErr ? ico('alertCircle', 16) : ico('checkCircle', 16)}</span>
+               <span class="toast-text">${esc(toast.text)}</span>
+             </div>
+             <button class="toast-close" type="button" data-action="dismiss-toast" aria-label="关闭提示">${ico('x', 13)}</button>
+           </div>`
+        : ''
+    }
+  `;
+}
+
+function scheduleToastAutoDismiss(delayMs: number) {
+  if (toastTimer) clearTimeout(toastTimer);
+  const currentId = toast?.id;
+  if (!currentId) return;
+  toastTimer = setTimeout(() => {
+    if (toast && toast.id === currentId) {
+      dismissToast();
+    }
+  }, delayMs);
+}
+
+function dismissToast(immediate = false) {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  if (toastExitTimer) {
+    clearTimeout(toastExitTimer);
+    toastExitTimer = null;
+  }
+  if (!toast) return;
+  if (immediate || prefersReducedMotion()) {
+    toast = null;
+    renderToastRoot();
+    return;
+  }
+  const currentId = toast.id;
+  toast.exiting = true;
+  renderToastRoot();
+  toastExitTimer = setTimeout(() => {
+    if (toast && toast.id === currentId) {
+      toast = null;
+      renderToastRoot();
+    }
+  }, 180);
+}
+
+function showToast(text: string, isErr = false) {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  if (toastExitTimer) {
+    clearTimeout(toastExitTimer);
+    toastExitTimer = null;
+  }
+  toastSeq += 1;
+  toast = { id: toastSeq, text: cleanCopy(text), isErr, exiting: false };
+  renderToastRoot();
+  scheduleToastAutoDismiss(isErr ? 4800 : 3500);
+}
+
+// ==================== Tooltip Engine ====================
+
+let tooltipTarget: HTMLElement | null = null;
+let tooltipTimer: ReturnType<typeof setTimeout> | null = null;
+
+function hideTooltip() {
+  if (tooltipTimer) {
+    clearTimeout(tooltipTimer);
+    tooltipTimer = null;
+  }
+  tooltipTarget = null;
+  tooltipRoot.classList.remove('visible');
+  tooltipRoot.setAttribute('aria-hidden', 'true');
+}
+
+function positionAndShowTooltip(target: HTMLElement) {
+  const tip = target.dataset.tip?.trim();
+  if (!tip) return;
+  tooltipRoot.textContent = tip;
+  tooltipRoot.setAttribute('aria-hidden', 'false');
+  const rect = target.getBoundingClientRect();
+  const tipW = tooltipRoot.offsetWidth || 120;
+  const tipH = tooltipRoot.offsetHeight || 28;
+  let left = rect.left + rect.width / 2 - tipW / 2;
+  left = Math.max(8, Math.min(window.innerWidth - tipW - 8, left));
+  let top = rect.top - tipH - 8;
+  if (top < 8) {
+    top = Math.min(window.innerHeight - tipH - 8, rect.bottom + 8);
+  }
+  tooltipRoot.style.left = `${Math.round(left)}px`;
+  tooltipRoot.style.top = `${Math.round(top)}px`;
+  tooltipRoot.classList.add('visible');
+}
+
+document.addEventListener('pointerover', (ev) => {
+  if (isCoarsePointer()) return;
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+  if (!target || !target.dataset.tip) return;
+  if (tooltipTarget === target) return;
+  if (tooltipTimer) clearTimeout(tooltipTimer);
+  tooltipTarget = target;
+  tooltipTimer = setTimeout(() => {
+    if (tooltipTarget === target && target.isConnected) {
+      positionAndShowTooltip(target);
+    }
+  }, 120);
+});
+
+document.addEventListener('pointerout', (ev) => {
+  if (!tooltipTarget) return;
+  const related = ev.relatedTarget as HTMLElement | null;
+  if (related && tooltipTarget.contains(related)) return;
+  hideTooltip();
+});
+
+document.addEventListener('focusin', (ev) => {
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+  if (!target || !target.dataset.tip) return;
+  try {
+    if (!target.matches(':focus-visible')) return;
+  } catch {
+    return;
+  }
+  tooltipTarget = target;
+  positionAndShowTooltip(target);
+});
+
+document.addEventListener('focusout', () => hideTooltip());
+document.addEventListener('pointerdown', () => hideTooltip(), { passive: true });
+window.addEventListener('scroll', () => hideTooltip(), { passive: true });
+
+// ==================== Dropdown Engine ====================
+
+function renderDropdownTrigger(ddId: string, label: string, extraStyle = ''): string {
+  const expanded = activeDropdown?.id === ddId ? 'true' : 'false';
+  return `<button type="button" class="dd-trigger" data-dd-trigger="${esc(ddId)}" aria-haspopup="listbox" aria-expanded="${expanded}"${extraStyle ? ` style="${extraStyle}"` : ''}>
+    <span style="overflow:hidden;text-overflow:ellipsis">${esc(label)}</span>
+    <span class="dd-trigger-chevron">${ico('chevronDown', 13)}</span>
+  </button>`;
+}
+
+function closeDropdown(immediate = false) {
+  if (dropdownHoverOpenTimer) {
+    clearTimeout(dropdownHoverOpenTimer);
+    dropdownHoverOpenTimer = null;
+  }
+  if (dropdownHoverCloseTimer) {
+    clearTimeout(dropdownHoverCloseTimer);
+    dropdownHoverCloseTimer = null;
+  }
+  if (dropdownCloseTimer) {
+    clearTimeout(dropdownCloseTimer);
+    dropdownCloseTimer = null;
+  }
+  if (!activeDropdown) {
+    dropdownRoot.innerHTML = '';
+    return;
+  }
+  const prevId = activeDropdown.id;
+  activeDropdown = null;
+  for (const trig of document.querySelectorAll<HTMLElement>(`[data-dd-trigger="${prevId}"]`)) {
+    trig.setAttribute('aria-expanded', 'false');
+  }
+  const menu = dropdownRoot.querySelector<HTMLElement>('.dd-menu');
+  if (!menu || immediate || prefersReducedMotion()) {
+    dropdownRoot.innerHTML = '';
+    return;
+  }
+  menu.classList.add('closing');
+  dropdownCloseTimer = setTimeout(() => {
+    if (!activeDropdown) {
+      dropdownRoot.innerHTML = '';
+    }
+  }, 150);
+}
+
+function openDropdown(
+  ddId: string,
+  triggerEl: HTMLElement,
+  items: DropdownItem[],
+  opts: { align?: 'left' | 'right'; minWidth?: number; hoverMode?: boolean; onSelect: (item: DropdownItem) => void },
+) {
+  if (dropdownCloseTimer) {
+    clearTimeout(dropdownCloseTimer);
+    dropdownCloseTimer = null;
+  }
+  if (dropdownHoverCloseTimer) {
+    clearTimeout(dropdownHoverCloseTimer);
+    dropdownHoverCloseTimer = null;
+  }
+  hideTooltip();
+
+  const selectableIndices = items
+    .map((it, idx) => (!it.divider && !it.sectionLabel ? idx : -1))
+    .filter((i) => i >= 0);
+  const selectedIdx = items.findIndex((it) => it.selected);
+  const initialFocus = selectedIdx >= 0 ? selectedIdx : (selectableIndices[0] ?? -1);
+
+  for (const trig of document.querySelectorAll<HTMLElement>('[data-dd-trigger]')) {
+    trig.setAttribute('aria-expanded', trig === triggerEl ? 'true' : 'false');
+  }
+
+  activeDropdown = {
+    id: ddId,
+    items,
+    focusedIdx: initialFocus,
+    hoverMode: !!opts.hoverMode,
+    onSelect: opts.onSelect,
+  };
+
+  dropdownRoot.innerHTML = `
+    <div class="dd-menu" role="listbox" data-dd-id="${esc(ddId)}">
+      ${items
+        .map((it, idx) => {
+          if (it.divider) return `<div class="dd-divider"></div>`;
+          if (it.sectionLabel) return `<div class="dd-section-label">${esc(it.sectionLabel)}</div>`;
+          const cls = [
+            'dd-item',
+            it.selected ? 'selected' : '',
+            idx === initialFocus ? 'focused' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return `<button type="button" class="${cls}" role="option" aria-selected="${it.selected ? 'true' : 'false'}" data-dd-idx="${idx}">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.label)}</span>
+            ${it.selected ? ico('check', 13) : it.sub ? `<span class="dd-item-sub">${esc(it.sub)}</span>` : it.url || it.target ? ico('arrowUpRight', 12) : ''}
+          </button>`;
+        })
+        .join('')}
+    </div>
+  `;
+
+  const menu = dropdownRoot.querySelector<HTMLElement>('.dd-menu');
+  if (!menu) return;
+  const rect = triggerEl.getBoundingClientRect();
+  const minW = Math.max(opts.minWidth || 160, Math.round(rect.width));
+  menu.style.minWidth = `${minW}px`;
+  const menuW = Math.max(minW, menu.offsetWidth || minW);
+  const menuH = menu.offsetHeight || 180;
+
+  let left = opts.align === 'right' ? rect.right - menuW : rect.left;
+  left = Math.max(8, Math.min(window.innerWidth - menuW - 8, left));
+  let top = opts.hoverMode ? rect.bottom + 2 : rect.bottom + 6;
+  if (top + menuH > window.innerHeight - 8 && rect.top - menuH - 6 >= 8) {
+    top = rect.top - menuH - 6;
+    menu.style.transformOrigin = 'bottom center';
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function getQuickNavItems(): DropdownItem[] {
+  return [
+    { id: 'sec-ai', label: '', sectionLabel: 'AI 协同平台' },
+    { id: 'nb', label: 'NotebookLM', sub: '零幻觉知识库', target: 'notebooklm' },
+    { id: 'ai', label: 'Google AI Studio', sub: '多模态终审', target: 'aistudio' },
+    { id: 'div-1', label: '', divider: true },
+    { id: 'sec-tj', label: '', sectionLabel: '同济高频入口' },
+    { id: '1tj', label: '1系统教务', sub: '课表/成绩', url: 'https://1.tongji.edu.cn' },
+    { id: 'cvs', label: 'Canvas 课程', sub: '课件与作业', url: 'https://canvas.tongji.edu.cn' },
+    { id: 'lib', label: '图书馆 WebPAC', sub: '馆藏检索', url: 'https://webpac.tongji.edu.cn' },
+    { id: 'iam', label: '同济统一认证', sub: 'IAM 登录', url: 'https://iam.tongji.edu.cn' },
+  ];
+}
+
+function openQuickNavDropdown(triggerEl: HTMLElement, hoverMode: boolean) {
+  openDropdown('quick-nav', triggerEl, getQuickNavItems(), {
+    align: 'right',
+    minWidth: 230,
+    hoverMode,
+    onSelect: async (it) => {
+      if (it.target) {
+        const res = await callTool('app_open_web', { target: it.target, revealRel: '' });
+        if (res?.message) showToast(res.message);
+      } else if (it.url) {
+        await openExternal(it.url);
+      }
+    },
+  });
+}
+
+function openFieldDropdown(ddId: string, triggerEl: HTMLElement) {
+  if (ddId === 'lib-field') {
+    const opts = [
+      { id: 'keyword', label: '关键词' },
+      { id: 'title', label: '题名' },
+      { id: 'author', label: '作者' },
+      { id: 'isbn', label: 'ISBN' },
+    ].map((x) => ({ ...x, value: x.id, selected: libField === x.id }));
+    openDropdown(ddId, triggerEl, opts, {
+      onSelect: (it) => {
+        libField = it.value || 'keyword';
+        render();
+      },
+    });
+  } else if (ddId === 'seat-campus') {
+    const opts = ['嘉定', '四平', '沪西', '沪北'].map((c) => ({
+      id: c,
+      label: `${c}校区`,
+      value: c,
+      selected: seatCampus === c,
+    }));
+    openDropdown(ddId, triggerEl, opts, {
+      onSelect: (it) => {
+        seatCampus = it.value || '嘉定';
+        render();
+      },
+    });
+  } else if (ddId === 'seat-cat') {
+    const opts = [
+      { id: 'normal', label: '普通座位' },
+      { id: 'research', label: '研学室' },
+      { id: 'all', label: '全部类型' },
+    ].map((x) => ({ ...x, value: x.id, selected: seatCategory === x.id }));
+    openDropdown(ddId, triggerEl, opts, {
+      onSelect: (it) => {
+        seatCategory = it.value || 'normal';
+        render();
+      },
+    });
+  } else if (ddId === 'bm-group') {
+    const lv = state.campus?.links || EMPTY_CAMPUS.links;
+    const allCats = lv.allCategories?.length ? lv.allCategories.map((c) => c.title) : lv.categories.map((c) => c.title);
+    const groupOptions = allCats.length ? allCats : ['校园服务'];
+    const opts = groupOptions.map((g) => ({
+      id: g,
+      label: g,
+      value: g,
+      selected: bmGroup === g,
+    }));
+    openDropdown(ddId, triggerEl, opts, {
+      onSelect: (it) => {
+        bmGroup = it.value || groupOptions[0] || '校园服务';
+        renderOverlay(false);
+      },
+    });
+  } else if (ddId === 'new-kind') {
+    const opts = [
+      { id: 'course', label: '新课程', sub: '10 课程 Courses' },
+      { id: 'project', label: '新竞赛', sub: '30 竞赛 Competitions' },
+      { id: 'research', label: '新科研课题', sub: '40 科研 Research' },
+      { id: 'campus', label: '新校园事务', sub: '50 校园与个人 Campus' },
+    ].map((x) => ({ ...x, value: x.id, selected: newKind === x.id }));
+    openDropdown(ddId, triggerEl, opts, {
+      minWidth: 260,
+      onSelect: (it) => {
+        newKind = it.value || 'course';
+        renderOverlay(false);
+      },
+    });
+  } else if (ddId === 'wf-add-mode') {
+    const opts = [
+      { id: 'bind_ai', label: '关联已有 AI Studio 模板' },
+      { id: 'bind_nb', label: '关联已有 NotebookLM 提问' },
+      { id: 'custom_prompt', label: '新建自定义快捷提示词' },
+      { id: 'custom_link', label: '新建自定义快捷网址' },
+    ].map((x) => ({ ...x, value: x.id, selected: wfAddMode === x.id }));
+    openDropdown(ddId, triggerEl, opts, {
+      minWidth: 260,
+      onSelect: (it) => {
+        wfAddMode = (it.value as typeof wfAddMode) || 'bind_ai';
+        if (wfAddMode === 'bind_ai') {
+          wfAddBindPromptId = state.prompts[0]?.id || '';
+        } else if (wfAddMode === 'bind_nb') {
+          wfAddBindPromptId = state.nbPrompts[0]?.id || '';
+        }
+        renderOverlay(false);
+      },
+    });
+  } else if (ddId === 'wf-bind-ai') {
+    const opts = state.prompts.map((p) => ({
+      id: p.id,
+      label: p.title,
+      value: p.id,
+      selected: wfAddBindPromptId === p.id,
+    }));
+    openDropdown(ddId, triggerEl, opts, {
+      minWidth: 280,
+      onSelect: (it) => {
+        wfAddBindPromptId = it.value || '';
+        renderOverlay(false);
+      },
+    });
+  } else if (ddId === 'wf-bind-nb') {
+    const opts = state.nbPrompts.map((n) => ({
+      id: n.id,
+      label: n.title,
+      value: n.id,
+      selected: wfAddBindPromptId === n.id,
+    }));
+    openDropdown(ddId, triggerEl, opts, {
+      minWidth: 280,
+      onSelect: (it) => {
+        wfAddBindPromptId = it.value || '';
+        renderOverlay(false);
+      },
+    });
+  }
+}
+
+// ==================== Modal / Drawer / Bottom Sheet Engine ====================
+
+function openOverlay(next: OverlayState) {
+  if (overlayClosingTimer) {
+    clearTimeout(overlayClosingTimer);
+    overlayClosingTimer = null;
+  }
+  closeDropdown(true);
+  hideTooltip();
+  activeOverlay = next;
+  document.body.style.overflow = 'hidden';
+  renderOverlay(true);
+}
+
+function closeOverlay(immediate = false) {
+  closeDropdown(true);
+  hideTooltip();
+  if (overlayClosingTimer) {
+    clearTimeout(overlayClosingTimer);
+    overlayClosingTimer = null;
+  }
+  if (!activeOverlay) {
+    document.body.style.overflow = '';
+    overlayRoot.innerHTML = '';
+    return;
+  }
+  const backdrop = overlayRoot.querySelector<HTMLElement>('.overlay-backdrop');
+  if (!backdrop || immediate || prefersReducedMotion()) {
+    activeOverlay = null;
+    overlayRoot.innerHTML = '';
+    document.body.style.overflow = '';
+    return;
+  }
+  backdrop.classList.add('closing');
+  overlayClosingTimer = setTimeout(() => {
+    activeOverlay = null;
+    overlayRoot.innerHTML = '';
+    document.body.style.overflow = '';
+  }, 180);
+}
+
+function renderOverlay(autoFocus = false) {
+  if (!activeOverlay) {
+    overlayRoot.innerHTML = '';
+    return;
+  }
+
+  const ov = activeOverlay;
+  let html = '';
+
+  if (ov.type === 'modal-logout') {
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">清除同济统一认证登录态</h3>
+              <div class="muted" style="margin-top:2px">本地隔离 Cookie 与独立浏览器 Profile 将被清空</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="secondary">清除后不影响已同步至 Documents 的课程课件与个人文件；下次查询课表、Canvas 或一卡通时需重新扫码登录。</div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-danger" type="button" data-action="confirm-logout" ${busy ? 'disabled' : ''}>确认清空</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'modal-clean') {
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">确认清空临时缓存目录</h3>
+              <div class="muted mono" style="margin-top:2px">${esc(ov.cacheRel)}</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="secondary">将清空该目录下 <strong class="num">${ov.count}</strong> 个临时构建文件（共 <strong class="num">${ov.mb} MB</strong>），不会触碰 01 资料、02 工作区、03 成品或 _private。</div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-danger" type="button" data-action="confirm-clean" data-path="${esc(ov.cacheRel)}" ${busy ? 'disabled' : ''}>确认清空</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'modal-delete-link') {
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">删除常用网址</h3>
+              <div class="muted" style="margin-top:2px">从校园书签索引中移除</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="secondary">确定要移除「<strong>${esc(ov.name)}</strong>」吗？</div>
+            <div class="muted mono" style="word-break:break-all">${esc(ov.url)}</div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-danger" type="button" data-action="confirm-remove-bookmark" data-url="${esc(ov.url)}" data-id="${esc(ov.id)}" ${busy ? 'disabled' : ''}>确认删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'modal-pack-nb') {
+    const d = state.detail;
+    const directList = d?.id === ov.unitId ? d.notebooklm.direct || [] : [];
+    const skipped = d?.id === ov.unitId ? d.notebooklm.skippedPrivate || 0 : 0;
+    const officeCnt = d?.id === ov.unitId ? d.notebooklm.officeCount || 0 : 0;
+    const totalMb = d?.id === ov.unitId ? d.notebooklm.totalMb || 0 : 0;
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">打包至 NotebookLM · 文件清单核对</h3>
+              <div class="muted" style="margin-top:2px">${esc(d?.name || ov.unitId)} · 已自动剔除 _private 与 [LOCAL] 文件</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="row" style="gap:8px">
+              <span class="badge green num">${ico('shield', 12)} 可直传 ${directList.length} 份 (${totalMb} MB)</span>
+              ${skipped > 0 ? `<span class="badge blue num">已隔离 ${skipped} 个隐私项</span>` : ''}
+              ${officeCnt > 0 ? `<span class="badge amber num">另有 ${officeCnt} 个 Office 文档建议先转 PDF</span>` : ''}
+            </div>
+            <div class="surface-soft" style="padding:8px 10px">
+              <div class="file-list" style="max-height:240px">
+                ${
+                  directList.length === 0
+                    ? `<div class="muted" style="padding:10px">当前无可直传的 PDF / Markdown / 音频文件</div>`
+                    : directList
+                        .map(
+                          (x) => `<div class="file-row">
+                            <span class="file-name">${ico('file', 13)}<span>${esc(x.rel)}</span></span>
+                            <span class="muted num">${x.mb} MB</span>
+                          </div>`,
+                        )
+                        .join('')
+                }
+              </div>
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="confirm-pack-nb" data-unit="${esc(ov.unitId)}" ${busy || directList.length === 0 ? 'disabled' : ''}>
+              ${ico('check', 14)}
+              <span>确认打包并打开 NotebookLM</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-bookmark') {
+    const isEdit = !!bmEditId || !!bmOldUrl;
+    const validUrl = !bmUrl.trim() || /^https?:\/\/.+/i.test(bmUrl.trim());
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">${isEdit ? '编辑网址与分类' : '添加常用网址'}</h3>
+              <div class="muted" style="margin-top:2px">${isEdit ? '修改名称、链接或调整所属分类' : '保存至校园网址索引'}</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="bm-name">网址名称</label>
+              <input class="input" id="bm-name" placeholder="如 Overleaf / GitHub / 课程主页" value="${esc(bmName)}" />
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="bm-url">链接地址</label>
+              <input class="input ${!validUrl ? 'invalid' : ''}" id="bm-url" placeholder="https://" value="${esc(bmUrl)}" />
+              <div class="field-hint" id="bm-url-hint">${!validUrl ? '请输入以 http:// 或 https:// 开头的完整链接' : ''}</div>
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="bm-desc">用途备注（可选）</label>
+              <input class="input" id="bm-desc" placeholder="简短说明用途或是否需校园网" value="${esc(bmDesc)}" />
+            </div>
+            <div class="stack-sm">
+              <span class="muted" style="font-weight:600">所属分类</span>
+              ${renderDropdownTrigger('bm-group', `分类：${bmGroup}`, 'width:100%')}
+            </div>
+            <label class="row" style="cursor:pointer;font-size:13px;color:var(--text-secondary);padding-top:4px">
+              <input type="checkbox" id="bm-pin" ${bmPin ? 'checked' : ''} />
+              <span>同时置顶到「今日」快捷入口</span>
+            </label>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="${isEdit ? 'save-bookmark-edit' : 'add-bookmark'}" ${busy ? 'disabled' : ''}>${isEdit ? '保存修改' : '保存网址'}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-manage-categories') {
+    const lv = state.campus?.links || EMPTY_CAMPUS.links;
+    const allCats = lv.allCategories || lv.categories.map((c) => ({ ...c, count: c.items.length }));
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">管理校园网址分类</h3>
+              <div class="muted" style="margin-top:2px">支持新建、重命名、调整顺序或删除分类（删除时网址自动迁移）</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              ${allCats
+                .map((cat, idx) => {
+                  const isEditing = catEditId === cat.id;
+                  return `
+                    <div class="cat-row">
+                      ${
+                        isEditing
+                          ? `<input class="input" id="cat-edit-input" style="flex:1;height:30px" value="${esc(catEditTitle)}" />
+                             <div class="row" style="gap:6px;flex-shrink:0">
+                               <button class="btn btn-sm btn-primary" type="button" data-action="save-cat-rename" data-cat-id="${esc(cat.id)}" ${busy ? 'disabled' : ''}>保存</button>
+                               <button class="btn btn-sm" type="button" data-action="cancel-cat-rename">取消</button>
+                             </div>`
+                          : `<div style="min-width:0;flex:1">
+                               <div class="row" style="gap:8px">
+                                 <strong style="font-size:13.5px">${esc(cat.title)}</strong>
+                                 <span class="badge num">${cat.count} 项</span>
+                               </div>
+                             </div>
+                             <div class="row" style="gap:4px;flex-shrink:0">
+                               <button class="icon-btn" type="button" data-action="move-cat" data-cat-id="${esc(cat.id)}" data-dir="up" ${idx === 0 || busy ? 'disabled' : ''} data-tip="上移" aria-label="上移">${ico('arrowUp', 13)}</button>
+                               <button class="icon-btn" type="button" data-action="move-cat" data-cat-id="${esc(cat.id)}" data-dir="down" ${idx === allCats.length - 1 || busy ? 'disabled' : ''} data-tip="下移" aria-label="下移">${ico('arrowDown', 13)}</button>
+                               <button class="icon-btn" type="button" data-action="start-cat-rename" data-cat-id="${esc(cat.id)}" data-title="${esc(cat.title)}" data-tip="重命名" aria-label="重命名">${ico('edit', 13)}</button>
+                               <button class="icon-btn" type="button" data-action="delete-cat" data-cat-id="${esc(cat.id)}" data-title="${esc(cat.title)}" ${allCats.length <= 1 || busy ? 'disabled' : ''} data-tip="删除分类" aria-label="删除分类">${ico('trash', 13)}</button>
+                             </div>`
+                      }
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+            <div class="stack-sm" style="padding-top:8px;border-top:1px solid var(--border-hairline)">
+              <label class="muted" style="font-weight:600" for="new-cat-title">新建分类</label>
+              <div class="row" style="gap:8px">
+                <input class="input" id="new-cat-title" style="flex:1" placeholder="输入新分类名称，如 实验工具" value="${esc(newCatTitle)}" />
+                <button class="btn btn-sm btn-primary" type="button" data-action="add-cat" ${busy ? 'disabled' : ''}>${ico('plus', 13)}<span>添加</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-primary" type="button" data-action="close-overlay">完成</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'modal-canvas-sync') {
+    const courseUnits = state.units.filter((u) => u.group === '10 课程 Courses');
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">${syncModalMode === 'links' ? '关联本地课程目录' : '确认 Canvas 同步目标目录'}</h3>
+              <div class="muted" style="margin-top:2px">${esc(syncModalCourseName)} · 支持 1 门 Canvas 课同时关联多个本地文件夹（如力学 + 热学）</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="stack-sm">
+              <div class="between">
+                <span class="muted" style="font-weight:600">勾选本地「10 课程 Courses」目标目录（可多选）</span>
+                <span class="muted num">已选 ${syncSelectedUnits.size} 个</span>
+              </div>
+              <div class="check-list">
+                ${
+                  courseUnits.length === 0
+                    ? `<div class="muted" style="padding:10px">当前「10 课程 Courses」暂无目录，请在下方输入新目录名称</div>`
+                    : courseUnits
+                        .map(
+                          (u) => `
+                            <label class="check-row">
+                              <span class="check-row-left">
+                                <input type="checkbox" data-sync-unit="${esc(u.id)}" ${syncSelectedUnits.has(u.id) ? 'checked' : ''} />
+                                <span style="font-weight:500">${esc(u.name)}</span>
+                              </span>
+                              <span class="muted num" style="font-size:11.5px">${u.totalFiles} 文件</span>
+                            </label>
+                          `,
+                        )
+                        .join('')
+                }
+              </div>
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="sync-new-folder">或新建并加入课程目录（可选）</label>
+              <input class="input" id="sync-new-folder" placeholder="留空则只同步上面勾选的目录；输入名称将自动建三层目录" value="${esc(syncNewFolderName)}" />
+            </div>
+            ${
+              syncModalMode === 'sync'
+                ? `<label class="row" style="cursor:pointer;font-size:13px;color:var(--text-secondary)">
+                     <input type="checkbox" id="sync-download-files" ${syncModalDownload ? 'checked' : ''} />
+                     <span>同时增量下载新课件至「01 资料 Sources/Canvas课件」（不覆盖已有文件）</span>
+                   </label>`
+                : ''
+            }
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn" type="button" data-action="confirm-canvas-links" ${busy ? 'disabled' : ''}>仅保存目录关联</button>
+            ${
+              syncModalMode === 'sync'
+                ? `<button class="btn btn-primary" type="button" data-action="confirm-canvas-sync" ${busy ? 'disabled' : ''}>
+                     ${ico('check', 14)}
+                     <span>${syncModalDownload ? '确认同步作业与课件' : '确认同步作业说明'}</span>
+                   </button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-ai-prompt') {
+    const isEdit = !!aiEditId;
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">${isEdit ? '编辑 AI Studio 角色模板' : '新建 AI Studio 角色模板'}</h3>
+              <div class="muted" style="margin-top:2px">保存在本地个人配置目录，不修改插件内置源文件</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="ai-edit-title">模板名称</label>
+              <input class="input" id="ai-edit-title" placeholder="如：AI Studio 模板 07 · 论文审稿专家" value="${esc(aiEditTitle)}" />
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="ai-edit-scope">适用场景（可选）</label>
+              <input class="input" id="ai-edit-scope" placeholder="如：科研论文 / 竞赛报告终审" value="${esc(aiEditScope)}" />
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="ai-edit-setting">推荐设置（可选）</label>
+              <input class="input" id="ai-edit-setting" placeholder="如：Temperature 0.2 · Thinking High" value="${esc(aiEditSetting)}" />
+            </div>
+            <div class="stack-sm" style="flex:1;display:flex;flex-direction:column">
+              <label class="muted" style="font-weight:600" for="ai-edit-prompt">System Instructions 正文</label>
+              <textarea class="textarea" id="ai-edit-prompt" style="flex:1;min-height:180px" placeholder="输入给 Google AI Studio 的角色指令…">${esc(aiEditPrompt)}</textarea>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="save-ai-prompt" ${busy ? 'disabled' : ''}>保存模板</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-nb-prompt') {
+    const isEdit = !!nbEditId;
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">${isEdit ? '编辑 NotebookLM 提问模板' : '新建 NotebookLM 提问模板'}</h3>
+              <div class="muted" style="margin-top:2px">保存后可在工作流与全部模板库中一键复制</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="nb-edit-title">模板名称</label>
+              <input class="input" id="nb-edit-title" placeholder="如：课堂讲义思维导图提炼" value="${esc(nbEditTitle)}" />
+            </div>
+            <div class="stack-sm" style="flex:1;display:flex;flex-direction:column">
+              <label class="muted" style="font-weight:600" for="nb-edit-text">提问正文</label>
+              <textarea class="textarea" id="nb-edit-text" style="flex:1;min-height:180px" placeholder="输入发送给 NotebookLM 的提问指令…">${esc(nbEditText)}</textarea>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="save-nb-prompt" ${busy ? 'disabled' : ''}>保存提问</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-wf-add') {
+    const modeLabels: Record<typeof wfAddMode, string> = {
+      bind_ai: '关联已有 AI Studio 模板',
+      bind_nb: '关联已有 NotebookLM 提问',
+      custom_prompt: '新建自定义快捷提示词',
+      custom_link: '新建自定义快捷网址',
+    };
+    const selAi = state.prompts.find((p) => p.id === wfAddBindPromptId) || state.prompts[0];
+    const selNb = state.nbPrompts.find((n) => n.id === wfAddBindPromptId) || state.nbPrompts[0];
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">添加配套提示词或快捷入口</h3>
+              <div class="muted" style="margin-top:2px">添加到当前工作流（${esc(wfAddId.toUpperCase())}）</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              <span class="muted" style="font-weight:600">添加方式</span>
+              ${renderDropdownTrigger('wf-add-mode', modeLabels[wfAddMode], 'width:100%')}
+            </div>
+            ${
+              wfAddMode === 'bind_ai'
+                ? `<div class="stack-sm">
+                     <span class="muted" style="font-weight:600">选择 AI Studio 角色模板</span>
+                     ${
+                       state.prompts.length > 0
+                         ? renderDropdownTrigger('wf-bind-ai', selAi?.title || '请选择模板', 'width:100%')
+                         : `<div class="muted">当前模板库为空</div>`
+                     }
+                   </div>`
+                : wfAddMode === 'bind_nb'
+                  ? `<div class="stack-sm">
+                       <span class="muted" style="font-weight:600">选择 NotebookLM 提问模板</span>
+                       ${
+                         state.nbPrompts.length > 0
+                           ? renderDropdownTrigger('wf-bind-nb', selNb?.title || '请选择提问', 'width:100%')
+                           : `<div class="muted">当前提问库为空</div>`
+                       }
+                     </div>`
+                  : wfAddMode === 'custom_prompt'
+                    ? `<div class="stack-sm">
+                         <label class="muted" style="font-weight:600" for="wf-add-title">条目名称</label>
+                         <input class="input" id="wf-add-title" placeholder="如：数学推导快速复核指令" value="${esc(wfAddTitle)}" />
+                       </div>
+                       <div class="stack-sm">
+                         <label class="muted" style="font-weight:600" for="wf-add-desc">简介说明（可选）</label>
+                         <input class="input" id="wf-add-desc" placeholder="简短说明适用场景" value="${esc(wfAddDesc)}" />
+                       </div>
+                       <div class="stack-sm" style="flex:1;display:flex;flex-direction:column">
+                         <label class="muted" style="font-weight:600" for="wf-add-text">提示词正文</label>
+                         <textarea class="textarea" id="wf-add-text" style="flex:1;min-height:140px" placeholder="点击复制按钮时将复制此内容…">${esc(wfAddText)}</textarea>
+                       </div>`
+                    : `<div class="stack-sm">
+                         <label class="muted" style="font-weight:600" for="wf-add-title">入口名称</label>
+                         <input class="input" id="wf-add-title" placeholder="如：Overleaf 在线排版" value="${esc(wfAddTitle)}" />
+                       </div>
+                       <div class="stack-sm">
+                         <label class="muted" style="font-weight:600" for="wf-add-url">网址链接</label>
+                         <input class="input" id="wf-add-url" placeholder="https://" value="${esc(wfAddUrl)}" />
+                       </div>
+                       <div class="stack-sm">
+                         <label class="muted" style="font-weight:600" for="wf-add-desc">简介说明（可选）</label>
+                         <input class="input" id="wf-add-desc" placeholder="简短说明用途" value="${esc(wfAddDesc)}" />
+                       </div>`
+            }
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="save-wf-add" ${busy ? 'disabled' : ''}>确认添加</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'modal-delete-prompt') {
+    html = `
+      <div class="overlay-backdrop" role="presentation">
+        <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="modal-head">
+            <div>
+              <h3 id="ov-title">删除${ov.kind === 'ai' ? ' AI Studio 角色模板' : ' NotebookLM 提问模板'}</h3>
+              <div class="muted" style="margin-top:2px">删除后将同时从各工作流配套列表中移除</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="modal-body">
+            <div class="secondary">确定要移除「<strong>${esc(ov.title)}</strong>」吗？</div>
+          </div>
+          <div class="modal-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-danger" type="button" data-action="confirm-delete-prompt" data-kind="${esc(ov.kind)}" data-id="${esc(ov.id)}" ${busy ? 'disabled' : ''}>确认删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-new-unit') {
+    const kindLabels: Record<string, string> = {
+      course: '新课程 (10 课程 Courses)',
+      project: '新竞赛 (30 竞赛 Competitions)',
+      research: '新科研课题 (40 科研 Research)',
+      campus: '新校园事务 (50 校园与个人 Campus)',
+    };
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div>
+              <h3 id="ov-title">新建三层学习单元目录</h3>
+              <div class="muted" style="margin-top:2px">自动创建 01 资料 / 02 工作区 / 03 成品</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-sm">
+              <span class="muted" style="font-weight:600">归属一级目录</span>
+              ${renderDropdownTrigger('new-kind', kindLabels[newKind] || kindLabels.course, 'width:100%')}
+            </div>
+            <div class="stack-sm">
+              <label class="muted" style="font-weight:600" for="new-name">单元名称</label>
+              <input class="input" id="new-name" placeholder="输入名称，如 电磁学 / MCM 2027" value="${esc(newName)}" />
+            </div>
+            <div class="surface-soft muted" style="font-size:12px;line-height:1.6">
+              遵循共享目录规范：仅建立常驻三层目录，_build 与 _private 按需创建不留空壳。
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">取消</button>
+            <button class="btn btn-primary" type="button" data-action="create-unit" ${busy ? 'disabled' : ''}>一键建三层目录</button>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-prompt') {
+    const p = state.prompts.find((x) => x.id === ov.promptId);
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div style="min-width:0">
+              <h3 id="ov-title">${esc(p?.title || 'AI 提示词全文')}</h3>
+              ${p?.scope ? `<div class="muted" style="margin-top:2px">${esc(p.scope)}</div>` : ''}
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            ${p?.setting ? `<div class="badge blue" style="align-self:flex-start">推荐设置：${esc(p.setting)}</div>` : ''}
+            ${
+              p
+                ? `<pre class="pre" style="max-height:none;flex:1">${esc(p.prompt)}</pre>`
+                : `<div class="muted">未找到该提示词模板</div>`
+            }
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="goto-prompt" data-prompt="${esc(ov.promptId)}">在模板库打开</button>
+            ${
+              p
+                ? `<button class="btn btn-primary" type="button" data-action="copy-ai-prompt" data-prompt="${esc(p.id)}">${ico('copy', 13)}<span>一键复制模板</span></button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (ov.type === 'drawer-handoff') {
+    html = `
+      <div class="overlay-backdrop drawer-mode" role="presentation">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="ov-title">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="drawer-head">
+            <div style="min-width:0">
+              <h3 id="ov-title">${esc(ov.unitName)} · 历史进度</h3>
+              <div class="muted mono" style="margin-top:2px">${esc(ov.unitId)}/HANDOFF.md</div>
+            </div>
+            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
+          </div>
+          <div class="drawer-body">
+            <pre class="pre" style="max-height:none;flex:1">${esc(ov.content)}</pre>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn" type="button" data-action="close-overlay">关闭</button>
+            <button class="btn btn-primary" type="button" data-action="copy-handoff">${ico('copy', 13)}<span>复制全文</span></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  overlayRoot.innerHTML = html;
+
+  if (autoFocus) {
+    const firstInput = overlayRoot.querySelector<HTMLElement>('input:not([type="checkbox"]), .btn-primary');
+    if (firstInput) {
+      requestAnimationFrame(() => firstInput.focus());
+    }
+  }
 }
 
 async function copyText(text: string, label = '已复制') {
@@ -696,6 +1933,7 @@ function startLoginPolling() {
       if (task.status === 'running') {
         loginRunning = true;
         loginMessage = task.message || '请在弹出的独立 Chrome 窗口中微信扫码';
+        renderToastRoot();
         return;
       }
       stopLoginPolling();
@@ -770,6 +2008,8 @@ function applyDashboard(data: any) {
     recentUnits: data.recentUnits ?? state.recentUnits,
     detail: data.detail ?? state.detail,
     prompts: data.prompts ?? state.prompts,
+    nbPrompts: data.nbPrompts ?? state.nbPrompts ?? NB_PROMPTS.map((x) => ({ ...x })),
+    wfConfigs: data.wfConfigs ?? state.wfConfigs ?? {},
     caches: data.caches ?? state.caches,
     inbox: data.inbox ?? state.inbox,
     campus: data.campus ?? state.campus,
@@ -785,7 +2025,7 @@ function applyDashboard(data: any) {
       data.inbox.proposals.filter((p: InboxProposal) => !!p.dstDirRel).map((p: InboxProposal) => p.srcRel),
     );
   }
-  if (!selectedPromptId && state.prompts.length > 0) {
+  if ((!selectedPromptId || !state.prompts.some((p) => p.id === selectedPromptId)) && state.prompts.length > 0) {
     selectedPromptId = state.prompts[0].id;
   }
   loading = false;
@@ -870,13 +2110,13 @@ function renderTodayTab(): string {
             <div class="row" style="flex-shrink:0;gap:8px">
               <span class="ed-tag ${fb.badgeClass} num">${esc(fb.badgeText)}</span>
               ${
-                a.linkedUnit
-                  ? `<button class="text-link" data-action="jump-unit" data-unit="${esc(a.linkedUnit)}" title="打开本地课程目录">目录</button>`
-                  : `<button class="text-link" data-action="sync-canvas-course" data-course-id="${a.courseId}" data-course-name="${esc(a.courseName || '')}" data-download="false" ${busy ? 'disabled' : ''} title="建立本地目录并导入作业">建课</button>`
+                (a.linkedUnits && a.linkedUnits.length > 0) || a.linkedUnit
+                  ? `<button class="text-link" data-action="jump-unit" data-unit="${esc((a.linkedUnits && a.linkedUnits[0]) || a.linkedUnit || '')}" data-tip="打开本地课程目录">目录</button>`
+                  : `<button class="text-link" data-action="open-canvas-sync" data-course-id="${a.courseId}" data-course-name="${esc(a.courseName || '')}" data-download="false" data-stay="today" ${busy ? 'disabled' : ''} data-tip="确认目标目录并导入作业">建课</button>`
               }
               ${
                 a.htmlUrl
-                  ? `<button class="icon-btn" data-action="open-link" data-url="${esc(a.htmlUrl)}" title="在浏览器打开">${ico('arrowUpRight', 13)}</button>`
+                  ? `<button class="icon-btn" data-action="open-link" data-url="${esc(a.htmlUrl)}" data-tip="在浏览器打开" aria-label="在浏览器打开">${ico('arrowUpRight', 13)}</button>`
                   : ''
               }
             </div>
@@ -900,8 +2140,8 @@ function renderTodayTab(): string {
         </div>
       </section>
 
-      <!-- 4 栏扁平毛玻璃快捷条（无边框） -->
-      <section class="glass-bar" aria-label="高频功能快捷入口">
+      <!-- 4 栏扁平毛玻璃快捷条（支持微弱光标聚光灯） -->
+      <section class="glass-bar" data-spotlight="1" aria-label="高频功能快捷入口">
         <button class="gb-item" data-action="goto-campus-live-section" data-section="life">
           <div>
             <div class="gb-title">图书馆空位</div>
@@ -1045,7 +2285,7 @@ function renderTodayTab(): string {
                     .map(
                       (u) => `
                         <div class="ed-row">
-                          <button class="ed-row-main" data-action="jump-unit" data-unit="${esc(u.id)}" title="进入「${esc(u.name)}」目录">
+                          <button class="ed-row-main" data-action="jump-unit" data-unit="${esc(u.id)}" data-tip="进入「${esc(u.name)}」目录">
                             <div style="min-width:0;flex:1">
                               <div class="ed-title" style="white-space:nowrap">${esc(u.name)}</div>
                               <div class="ed-sub num">${u.lastModified ? `更新于 ${esc(u.lastModified)}` : esc(u.groupLabel)}</div>
@@ -1056,7 +2296,7 @@ function renderTodayTab(): string {
                               <span>${u.totalFiles} 文件</span>
                               ${ico('chevronRight', 13)}
                             </button>
-                            <button class="icon-btn" data-action="open-finder" data-path="${esc(u.id)}" title="在 Finder 中打开">${ico('folder', 14)}</button>
+                            <button class="icon-btn" data-action="open-finder" data-path="${esc(u.id)}" data-tip="在 Finder 中打开" aria-label="在 Finder 中打开">${ico('folder', 14)}</button>
                           </div>
                         </div>
                       `,
@@ -1068,20 +2308,20 @@ function renderTodayTab(): string {
       </section>
 
       <!-- 开放式底部校园数据条（无外框，点击直达对应查询） -->
-      <section class="status-band" aria-label="校园状态与归档概览">
-        <button class="stat-pair" data-action="goto-campus-live-section" data-section="library">
+      <section class="status-band reveal-pending" data-reveal-key="today-status-band" aria-label="校园状态与归档概览">
+        <button class="stat-pair" data-action="goto-campus-live-section" data-section="library" data-tip="查看在借书目与馆藏检索">
           <span class="stat-k">在借图书</span>
           <span class="stat-v num">${cp.loans.length} 册</span>
         </button>
-        <button class="stat-pair" data-action="quick-seats" ${busy ? 'disabled' : ''} title="点击立即查询${esc(seatCampus)}校区空位">
+        <button class="stat-pair" data-action="quick-seats" ${busy ? 'disabled' : ''} data-tip="点击立即查询${esc(seatCampus)}校区空位">
           <span class="stat-k">图书馆空位</span>
           <span class="stat-v num ${cp.seats ? '' : 'muted'}">${cp.seats ? `${cp.seats.free}/${cp.seats.seats}` : '待查询'}</span>
         </button>
-        <button class="stat-pair" data-action="query-card" ${busy ? 'disabled' : ''} title="点击立即查询一卡通余额">
+        <button class="stat-pair" data-action="query-card" ${busy ? 'disabled' : ''} data-tip="点击立即查询一卡通余额">
           <span class="stat-k">一卡通余额</span>
           <span class="stat-v num ${cp.card?.total != null ? '' : 'muted'}">${cp.card?.total != null ? `¥${cp.card.total}` : '待查询'}</span>
         </button>
-        <button class="stat-pair" data-action="tab" data-tab="files">
+        <button class="stat-pair" data-action="tab" data-tab="files" data-tip="进入本地文件管家">
           <span class="stat-k">本地归档课程</span>
           <span class="stat-v num">${courseUnits.length} 门 / ${totalCourseFiles} 文件</span>
         </button>
@@ -1094,7 +2334,7 @@ function renderTodayTab(): string {
                ${pinned
                  .map(
                    (item) => `
-                     <button class="pin-chip" data-action="open-link" data-url="${esc(item.openUrl || item.url)}" title="${esc(item.description)}">
+                     <button class="pin-chip" data-action="open-link" data-url="${esc(item.openUrl || item.url)}" data-tip="${esc(item.description || item.url)}">
                        <span>${esc(item.name)}</span>
                        ${ico('arrowUpRight', 12)}
                      </button>
@@ -1111,42 +2351,31 @@ function renderTodayTab(): string {
 
 // ==================== TAB 2: 校园 ====================
 
-function renderDeleteConfirmInline(item: LinkItem): string {
-  return `
-    <div class="between panel-reveal" style="padding:8px 0 4px;border-top:1px dashed var(--border-hairline);gap:8px">
-      <span class="muted" style="color:var(--red);font-weight:500">确认删除「${esc(item.name)}」？</span>
-      <div class="row" style="gap:4px">
-        <button class="btn btn-sm btn-danger" data-action="confirm-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" ${busy ? 'disabled' : ''}>确认</button>
-        <button class="btn btn-sm" data-action="cancel-remove-bookmark">取消</button>
-      </div>
-    </div>
-  `;
-}
-
 function renderLinkCard(item: LinkItem): string {
   const targetUrl = item.openUrl || item.url;
-  const isConfirming = confirmDeleteLinkUrl === item.url && (!confirmDeleteScope || confirmDeleteScope === 'search');
   return `
     <div class="link-card">
       <div class="between" style="align-items:flex-start;gap:8px;flex-wrap:nowrap">
-        <button class="link-main" data-action="open-link" data-url="${esc(targetUrl)}" title="${esc(item.url)}">
+        <button class="link-main" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="${esc(item.url)}">
           <div class="link-title">
             <span>${esc(item.name)}</span>
-            ${item.intranet ? `<span class="badge" title="此站点通常需连接校园网或同济校外 VPN">内网/VPN</span>` : ''}
+            ${item.intranet ? `<span class="badge" data-tip="此站点通常需连接校园网或同济校外 VPN">内网/VPN</span>` : ''}
             ${item.thirdParty ? `<span class="badge amber">第三方</span>` : ''}
           </div>
           <div class="link-desc">${esc(item.description || item.url)}</div>
         </button>
         <div class="link-actions">
-          <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" title="${item.pinned ? '取消置顶' : '置顶到常用快捷栏'}">
+          <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶到常用快捷栏'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
             ${item.pinned ? ico('starFilled', 14) : ico('star', 14)}
           </button>
-          <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-scope="search" title="删除此网址">
+          <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
+            ${ico('edit', 14)}
+          </button>
+          <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
             ${ico('x', 14)}
           </button>
         </div>
       </div>
-      ${isConfirming ? renderDeleteConfirmInline(item) : ''}
     </div>
   `;
 }
@@ -1183,7 +2412,6 @@ function pickFeaturedPortalLinks(cp: CampusState): LinkItem[] {
 
 function renderFeaturedTile(item: LinkItem, authed: boolean): string {
   const targetUrl = item.openUrl || item.url;
-  const isConfirming = confirmDeleteLinkUrl === item.url && confirmDeleteScope === 'feat';
   const isAuthEntry = /iam\.tongji\.edu\.cn/i.test(item.url);
   let tagText = item.pinned ? '常用' : '精选';
   let tagCls = 'blue';
@@ -1206,51 +2434,54 @@ function renderFeaturedTile(item: LinkItem, authed: boolean): string {
         <span class="badge ${tagCls}">${tagText}</span>
         <div class="row" style="gap:2px;flex-wrap:nowrap">
           <div class="dir-hover-acts">
-            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" title="${item.pinned ? '取消置顶' : '置顶'}">
+            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶到常用快捷栏'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
               ${item.pinned ? ico('starFilled', 13) : ico('star', 13)}
             </button>
-            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-scope="feat" title="删除此网址">
+            <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
+              ${ico('edit', 13)}
+            </button>
+            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
               ${ico('x', 13)}
             </button>
           </div>
           <span class="dir-arrow">${ico('arrowUpRight', 13)}</span>
         </div>
       </div>
-      <button class="f-tile-main" data-action="open-link" data-url="${esc(targetUrl)}" title="${esc(item.url)}">
+      <button class="f-tile-main" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="${esc(item.url)}">
         <div>
           <div class="f-title">${esc(item.name)}</div>
           <div class="ed-sub" style="margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.description || item.url)}</div>
         </div>
       </button>
-      ${isConfirming ? renderDeleteConfirmInline(item) : ''}
     </div>
   `;
 }
 
 function renderDirLinkRow(item: LinkItem): string {
   const targetUrl = item.openUrl || item.url;
-  const isConfirming = confirmDeleteLinkUrl === item.url && confirmDeleteScope === 'dir';
   return `
     <div class="dir-link-wrap">
       <div class="dir-link">
-        <button class="dir-link-btn" data-action="open-link" data-url="${esc(targetUrl)}" title="${esc(item.description ? `${item.description} (${item.url})` : item.url)}">
+        <button class="dir-link-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="${esc(item.description ? `${item.description} (${item.url})` : item.url)}">
           <span class="dir-link-name">${esc(item.name)}</span>
           ${item.intranet ? `<span class="badge" style="font-size:10.5px;padding:1px 6px">内网</span>` : ''}
           ${item.thirdParty ? `<span class="badge amber" style="font-size:10.5px;padding:1px 6px">第三方</span>` : ''}
         </button>
         <div class="row" style="gap:2px;flex-wrap:nowrap;flex-shrink:0">
           <div class="dir-hover-acts">
-            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" title="${item.pinned ? '取消置顶' : '置顶'}">
+            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
               ${item.pinned ? ico('starFilled', 13) : ico('star', 13)}
             </button>
-            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-scope="dir" title="删除此网址">
+            <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
+              ${ico('edit', 13)}
+            </button>
+            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
               ${ico('x', 13)}
             </button>
           </div>
           <span class="dir-arrow">${ico('arrowUpRight', 13)}</span>
         </div>
       </div>
-      ${isConfirming ? renderDeleteConfirmInline(item) : ''}
     </div>
   `;
 }
@@ -1294,7 +2525,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
     <div class="stack-lg ${manageLinksMode ? 'dir-managing' : ''}">
       ${
         featured.length > 0
-          ? `<section class="featured-grid" aria-label="精选高频入口">
+          ? `<section class="featured-grid" data-spotlight="1" aria-label="精选高频入口">
                ${featured.map((it) => renderFeaturedTile(it, authed)).join('')}
              </section>`
           : ''
@@ -1303,14 +2534,18 @@ function renderCampusLinksSubView(cp: CampusState): string {
       <section class="dir-cols" aria-label="全部分类网站索引">
         ${lv.categories
           .map(
-            (cat) => `
-              <div>
+            (cat, idx) => `
+              <div class="dir-cat-block reveal-pending" id="dir-cat-${esc(cat.id)}" data-dir-cat="${esc(cat.id)}" data-reveal-key="dir-${esc(cat.id)}" style="--reveal-delay:${Math.min(idx * 45, 225)}ms">
                 <div class="dir-head">
                   <span>${esc(cat.title)} · <span class="num">${cat.items.length}</span></span>
                   ${cat.thirdParty ? `<span style="color:var(--amber);font-weight:500">勿输统一密码</span>` : ''}
                 </div>
                 <div>
-                  ${cat.items.map(renderDirLinkRow).join('')}
+                  ${
+                    cat.items.length > 0
+                      ? cat.items.map(renderDirLinkRow).join('')
+                      : `<div class="muted" style="padding:10px 0;font-size:12px">暂无网址，可在添加或编辑网址时归入此分类</div>`
+                  }
                 </div>
               </div>
             `,
@@ -1319,7 +2554,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
       </section>
 
       <div class="muted" style="text-align:center;padding-top:4px">
-        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 悬停条目或点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可置顶与删除
+        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 悬停条目或点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可置顶、编辑与删除
       </div>
     </div>
   `;
@@ -1357,36 +2592,44 @@ function renderCampusLiveSubView(cp: CampusState): string {
             ? `<div class="muted" style="padding:12px 0">暂无已缓存的 Canvas 课程，请先登录统一认证后点击「静默刷新」</div>`
             : `<div>
                  ${cp.courses
-                   .map(
-                     (c) => `
+                   .map((c) => {
+                     const linkedList = c.linkedUnits?.length ? c.linkedUnits : c.linkedUnit ? [c.linkedUnit] : [];
+                     return `
                        <div class="ed-row">
                          <div class="ed-left">
-                           <span class="ed-dot ${c.linkedUnit ? 'green' : 'muted'}"></span>
+                           <span class="ed-dot ${linkedList.length > 0 ? 'green' : 'muted'}"></span>
                            <div style="min-width:0;flex:1">
-                             <div class="row">
+                             <div class="row" style="gap:6px;flex-wrap:wrap">
                                <span class="ed-title">${esc(c.name)}</span>
-                               ${c.linkedUnit ? `<span class="badge green">已关联：${esc(c.linkedUnit)}</span>` : `<span class="badge">未建本地目录</span>`}
+                               ${
+                                 linkedList.length > 0
+                                   ? linkedList
+                                       .map(
+                                         (rel) =>
+                                           `<button class="badge green" style="border:none;cursor:pointer" data-action="jump-unit" data-unit="${esc(rel)}" data-tip="点击打开「${esc(rel)}」">${esc(rel.replace(/^10 课程 Courses\//, ''))}</button>`,
+                                       )
+                                       .join('')
+                                   : `<span class="badge">未关联本地目录</span>`
+                               }
                              </div>
                              <div class="ed-sub">${esc(c.teachers?.join('、') || '教师未列')}${c.term ? ` · ${esc(c.term)}` : ''}</div>
                            </div>
                          </div>
                          <div class="row" style="flex-shrink:0">
-                           ${
-                             c.linkedUnit
-                               ? `<button class="btn btn-sm" data-action="jump-unit" data-unit="${esc(c.linkedUnit)}">${ico('folder', 13)}<span>打开目录</span></button>`
-                               : ''
-                           }
-                           <button class="btn btn-sm" data-action="sync-canvas-course" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="false" data-stay="campus" ${busy ? 'disabled' : ''}>
+                           <button class="btn btn-sm" data-action="open-canvas-links" data-course-id="${c.id}" data-course-name="${esc(c.name)}" ${busy ? 'disabled' : ''}>
+                             关联目录
+                           </button>
+                           <button class="btn btn-sm" data-action="open-canvas-sync" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="false" data-stay="campus" ${busy ? 'disabled' : ''}>
                              同步作业说明
                            </button>
-                           <button class="btn btn-sm btn-primary" data-action="sync-canvas-course" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="true" data-stay="files" ${busy ? 'disabled' : ''}>
+                           <button class="btn btn-sm btn-primary" data-action="open-canvas-sync" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="true" data-stay="files" ${busy ? 'disabled' : ''}>
                              ${ico('download', 13)}
                              <span>同步作业与新课件</span>
                            </button>
                          </div>
                        </div>
-                     `,
-                   )
+                     `;
+                   })
                    .join('')}
                </div>`
         }
@@ -1398,17 +2641,18 @@ function renderCampusLiveSubView(cp: CampusState): string {
         <section class="ed-section">
           <div class="ed-head">
             <h2 class="ed-h2">本学期课表 ${cp.currentWeek ? `<span class="num muted">(第 ${cp.currentWeek} 周)</span>` : ''}</h2>
-            <div class="row" style="gap:4px">
-              ${[0, 1, 2, 3, 4, 5, 6, 7]
-                .map(
-                  (d) => `
-                    <button class="btn btn-sm ${timetableWeekdayFilter === d ? 'btn-primary' : ''}" style="padding:0 8px;height:24px" data-action="filter-weekday" data-day="${d}">
-                      ${d === 0 ? '本周' : WEEKDAY_NAMES[d].slice(1)}
-                    </button>
-                  `,
-                )
-                .join('')}
-            </div>
+            <span class="muted num">${filteredLessons.length} 节</span>
+          </div>
+          <div class="row" style="gap:4px;margin:4px 0 6px">
+            ${[0, 1, 2, 3, 4, 5, 6, 7]
+              .map(
+                (d) => `
+                  <button class="btn btn-sm ${timetableWeekdayFilter === d ? 'btn-primary' : ''}" style="padding:0 8px;height:24px" data-action="filter-weekday" data-day="${d}">
+                    ${d === 0 ? '本周' : WEEKDAY_NAMES[d].slice(1)}
+                  </button>
+                `,
+              )
+              .join('')}
           </div>
           ${
             filteredLessons.length === 0
@@ -1477,12 +2721,7 @@ function renderCampusLiveSubView(cp: CampusState): string {
           </button>
         </div>
         <div class="row">
-          <select class="select" id="lib-field">
-            <option value="keyword" ${libField === 'keyword' ? 'selected' : ''}>关键词</option>
-            <option value="title" ${libField === 'title' ? 'selected' : ''}>题名</option>
-            <option value="author" ${libField === 'author' ? 'selected' : ''}>作者</option>
-            <option value="isbn" ${libField === 'isbn' ? 'selected' : ''}>ISBN</option>
-          </select>
+          ${renderDropdownTrigger('lib-field', ({ keyword: '关键词', title: '题名', author: '作者', isbn: 'ISBN' } as Record<string, string>)[libField] || '关键词')}
           <input class="input" id="lib-query" style="flex:1;min-width:180px" placeholder="输入教材或参考书名" value="${esc(libQuery)}" />
           <button class="btn btn-sm btn-primary" data-action="lib-search" ${busy ? 'disabled' : ''}>
             ${ico('search', 14)}
@@ -1565,15 +2804,9 @@ function renderCampusLiveSubView(cp: CampusState): string {
             <button class="text-link" data-action="campus-login" data-service="space" ${busy || loginRunning ? 'disabled' : ''}>空间扫码</button>
           </div>
           <div class="row">
-            <select class="select" id="seat-campus">
-              ${['嘉定', '四平', '沪西', '沪北'].map((c) => `<option value="${c}" ${seatCampus === c ? 'selected' : ''}>${c}校区</option>`).join('')}
-            </select>
+            ${renderDropdownTrigger('seat-campus', `${seatCampus}校区`)}
             <input class="input" id="seat-floor" style="width:108px" placeholder="楼层（可选）" value="${esc(seatFloor)}" />
-            <select class="select" id="seat-cat">
-              <option value="normal" ${seatCategory === 'normal' ? 'selected' : ''}>普通座位</option>
-              <option value="research" ${seatCategory === 'research' ? 'selected' : ''}>研学室</option>
-              <option value="all" ${seatCategory === 'all' ? 'selected' : ''}>全部类型</option>
-            </select>
+            ${renderDropdownTrigger('seat-cat', ({ normal: '普通座位', research: '研学室', all: '全部类型' } as Record<string, string>)[seatCategory] || '普通座位')}
             <button class="btn btn-sm btn-primary" data-action="query-seats" ${busy ? 'disabled' : ''}>查询</button>
           </div>
           ${
@@ -1642,10 +2875,6 @@ function renderCampusLiveSubView(cp: CampusState): string {
           ${svcDot('card', '一卡通')}
         </div>
         <div class="row" style="gap:12px">
-          <button class="text-link" data-action="campus-login" data-service="core" ${busy || loginRunning ? 'disabled' : ''}>
-            ${ico('key', 13)}
-            <span>${loginRunning ? '等待扫码' : '扫码登录核心站点'}</span>
-          </button>
           <button class="text-link" data-action="campus-refresh" ${busy || loginRunning ? 'disabled' : ''}>
             ${ico('refresh', 13)}
             <span>静默刷新</span>
@@ -1661,7 +2890,6 @@ function renderCampusLiveSubView(cp: CampusState): string {
 function renderCampusTab(): string {
   const cp = state.campus || EMPTY_CAMPUS;
   const lv = cp.links;
-  const groupOptions = ['个人收藏', ...lv.categories.filter((c) => c.id !== 'custom').map((c) => c.title)];
   const isLive = campusSubView === 'live';
 
   return `
@@ -1686,41 +2914,16 @@ function renderCampusTab(): string {
             !isLive
               ? `<input class="search-pill" id="campus-search" placeholder="快速过滤 ${lv.totalCount} 项…" value="${esc(linkSearch)}" />
                  ${linkSearch ? `<button class="text-link" data-action="clear-link-search">清空</button>` : ''}
+                 <button class="text-link" data-action="open-cat-manager">管理分类</button>
                  <button class="text-link" data-action="toggle-manage-links">${manageLinksMode ? '完成' : '管理'}</button>
                  <button class="pill-btn primary" data-action="toggle-bm-form">
-                   ${showBookmarkForm ? '' : ico('plus', 13)}
-                   <span>${showBookmarkForm ? '收起' : '添加网址'}</span>
+                   ${ico('plus', 13)}
+                   <span>添加网址</span>
                  </button>`
-              : `<button class="text-link" data-action="open-link" data-url="https://iam.tongji.edu.cn">统一认证入口 ${ico('arrowUpRight', 13)}</button>`
+              : ''
           }
         </div>
       </div>
-
-      ${
-        !isLive && showBookmarkForm
-          ? `<div class="surface-soft stack panel-reveal">
-               <div style="font-weight:600;font-size:13.5px">新增常用网址</div>
-               <div class="grid-2" style="gap:10px">
-                 <input class="input" id="bm-name" placeholder="名称（如 Overleaf / GitHub）" value="${esc(bmName)}" />
-                 <div>
-                   <input class="input ${bmUrl.trim() && !/^https?:\/\/.+/i.test(bmUrl.trim()) ? 'invalid' : ''}" id="bm-url" style="width:100%" placeholder="https://" value="${esc(bmUrl)}" />
-                   <div class="field-hint" id="bm-url-hint">${bmUrl.trim() && !/^https?:\/\/.+/i.test(bmUrl.trim()) ? '请输入以 http:// 或 https:// 开头的完整链接' : ''}</div>
-                 </div>
-                 <input class="input" id="bm-desc" placeholder="用途备注（可选）" value="${esc(bmDesc)}" />
-                 <select class="select" id="bm-group">
-                   ${groupOptions.map((g) => `<option value="${esc(g)}" ${bmGroup === g ? 'selected' : ''}>分组：${esc(g)}</option>`).join('')}
-                 </select>
-               </div>
-               <div class="between">
-                 <label class="row" style="cursor:pointer;font-size:12.5px;color:var(--text-secondary)">
-                   <input type="checkbox" id="bm-pin" ${bmPin ? 'checked' : ''} />
-                   <span>同时置顶到精选入口</span>
-                 </label>
-                 <button class="btn btn-sm btn-primary" data-action="add-bookmark" ${busy ? 'disabled' : ''}>保存网址</button>
-               </div>
-             </div>`
-          : ''
-      }
 
       ${isLive ? renderCampusLiveSubView(cp) : renderCampusLinksSubView(cp)}
     </div>
@@ -1743,26 +2946,11 @@ function renderFilesTab(): string {
     <div class="between" style="margin-bottom:8px">
       <span style="font-size:12px;font-weight:600;color:var(--text-muted)">目录导航</span>
       <button class="text-link" data-action="toggle-new">
-        ${showNewForm ? '' : ico('plus', 13)}
-        <span>${showNewForm ? '取消' : '新建'}</span>
+        ${ico('plus', 13)}
+        <span>新建</span>
       </button>
     </div>
   `;
-
-  if (showNewForm) {
-    sidebarHtml += `
-      <div class="surface-soft stack-sm panel-reveal" style="margin-bottom:12px;padding:12px">
-        <select class="select" id="new-kind">
-          <option value="course" ${newKind === 'course' ? 'selected' : ''}>新课程 (10 课程 Courses)</option>
-          <option value="project" ${newKind === 'project' ? 'selected' : ''}>新竞赛 (30 竞赛 Competitions)</option>
-          <option value="research" ${newKind === 'research' ? 'selected' : ''}>新科研课题 (40 科研 Research)</option>
-          <option value="campus" ${newKind === 'campus' ? 'selected' : ''}>新校园事务 (50 校园与个人 Campus)</option>
-        </select>
-        <input class="input" id="new-name" placeholder="输入名称，如 电磁学" value="${esc(newName)}" />
-        <button class="btn btn-sm btn-primary" data-action="create-unit" ${busy ? 'disabled' : ''}>一键建三层目录</button>
-      </div>
-    `;
-  }
 
   sidebarHtml += `<div class="unit-list" data-scroll-key="files-unit-list">`;
   for (const g of groups) {
@@ -1851,29 +3039,6 @@ function renderFilesTab(): string {
       </div>
 
       ${
-        confirmPackUnit === d.id
-          ? `<div class="surface-soft stack-sm panel-reveal">
-               <div class="between">
-                 <strong style="font-size:13px">打包前文件清单确认（已剔除 _private / [LOCAL]）</strong>
-                 <div class="row">
-                   <button class="btn btn-sm btn-primary" data-action="confirm-pack-nb" data-unit="${esc(d.id)}" ${busy ? 'disabled' : ''}>${ico('check', 13)}<span>确认打包并打开 NotebookLM</span></button>
-                   <button class="btn btn-sm" data-action="cancel-pack-nb">取消</button>
-                 </div>
-               </div>
-               <div class="file-list" style="max-height:132px">
-                 ${
-                   (d.notebooklm.direct || []).length === 0
-                     ? `<div class="muted">当前无可直传文件</div>`
-                     : (d.notebooklm.direct || [])
-                         .map((x) => `<div class="file-row"><span class="file-name">${ico('file', 13)}<span>${esc(x.rel)}</span></span><span class="muted num">${x.mb} MB</span></div>`)
-                         .join('')
-                 }
-               </div>
-             </div>`
-          : ''
-      }
-
-      ${
         d.hasFourLayers
           ? `<div class="layer-tabs">
                <div class="sub-nav" data-seg-group="file-layer" data-seg-ready="0" role="tablist" aria-label="层级筛选">
@@ -1926,13 +3091,16 @@ function renderFilesTab(): string {
 
       ${
         d.handoff
-          ? `<section class="ed-section stack">
-               <div class="ed-head">
-                 <h3 class="ed-h2">HANDOFF.md 历史进度</h3>
+          ? `<div class="surface-soft between" style="padding:12px 16px">
+               <div class="row" style="gap:10px;min-width:0">
                  <span class="badge green">已读取</span>
+                 <span style="font-size:13.5px;font-weight:500">HANDOFF.md 历史进度记录</span>
                </div>
-               <pre class="pre" data-scroll-key="handoff-${esc(d.id)}">${esc(d.handoff)}</pre>
-             </section>`
+               <button class="btn btn-sm" type="button" data-action="open-handoff-drawer">
+                 ${ico('eye', 13)}
+                 <span>抽屉查看全文</span>
+               </button>
+             </div>`
           : ''
       }
 
@@ -2039,10 +3207,17 @@ const WORKFLOW_DEFS: WorkflowDef[] = [
 
 function renderPromptsSection(): string {
   const active = state.prompts.find((p) => p.id === selectedPromptId) || state.prompts[0];
+  const nbList = state.nbPrompts || [];
   return `
     <div class="layout">
       <div class="side-rail">
-        <div class="group-title" style="margin-top:4px">AI Studio 角色模板</div>
+        <div class="between" style="margin:4px 0 4px">
+          <div class="group-title" style="margin:0">AI Studio 角色模板</div>
+          <button class="text-link" data-action="open-ai-prompt-editor" style="font-size:12px">
+            ${ico('plus', 12)}
+            <span>新建</span>
+          </button>
+        </div>
         <div class="unit-list" data-scroll-key="prompts-unit-list">
           ${state.prompts
             .map(
@@ -2060,33 +3235,59 @@ function renderPromptsSection(): string {
           active
             ? `<section class="ed-section stack">
                  <div class="ed-head">
-                   <div>
+                   <div style="min-width:0;flex:1">
                      <h2 class="ed-h2">${esc(active.title)}</h2>
-                     <div class="muted">${esc(active.scope)}</div>
+                     ${active.scope ? `<div class="muted">${esc(active.scope)}</div>` : ''}
                      ${active.setting ? `<div class="muted">推荐设置：${esc(active.setting)}</div>` : ''}
                    </div>
-                   <button class="btn btn-sm btn-primary" data-action="copy-ai-prompt" data-prompt="${esc(active.id)}">
-                     ${ico('copy', 13)}
-                     <span>一键复制模板</span>
-                   </button>
+                   <div class="row" style="gap:8px;flex-shrink:0">
+                     <button class="btn btn-sm" data-action="open-ai-prompt-editor" data-prompt="${esc(active.id)}">
+                       ${ico('edit', 13)}
+                       <span>编辑</span>
+                     </button>
+                     <button class="btn btn-sm" style="color:var(--red)" data-action="ask-delete-prompt" data-kind="ai" data-id="${esc(active.id)}" data-title="${esc(active.title)}">
+                       ${ico('trash', 13)}
+                       <span>删除</span>
+                     </button>
+                     <button class="btn btn-sm btn-primary" data-action="copy-ai-prompt" data-prompt="${esc(active.id)}">
+                       ${ico('copy', 13)}
+                       <span>一键复制模板</span>
+                     </button>
+                   </div>
                  </div>
                  <pre class="pre" data-scroll-key="prompt-${esc(active.id)}">${esc(active.prompt)}</pre>
                </section>`
-            : `<div class="muted">未找到 AI Studio 模板文件</div>`
+            : `<div class="muted">暂无 AI Studio 角色模板，点击左侧「+ 新建」可添加自定义模板</div>`
         }
         <section class="ed-section">
-          <div class="ed-head"><h2 class="ed-h2">NotebookLM 常用提问模板</h2></div>
-          ${NB_PROMPTS.map(
-            (np) => `
-            <div class="ed-row">
-              <div style="min-width:0;flex:1">
-                <div class="ed-title" style="font-size:13.5px">${np.title}</div>
-                <div class="ed-sub">${esc(np.text)}</div>
-              </div>
-              <button class="btn btn-sm" data-action="copy-nb-prompt" data-id="${np.id}">${ico('copy', 13)}<span>复制</span></button>
-            </div>
-          `,
-          ).join('')}
+          <div class="ed-head">
+            <h2 class="ed-h2">NotebookLM 常用提问模板</h2>
+            <button class="text-link" data-action="open-nb-prompt-editor">
+              ${ico('plus', 13)}
+              <span>新建提问</span>
+            </button>
+          </div>
+          ${
+            nbList.length === 0
+              ? `<div class="muted" style="padding:10px 0">暂无提问模板，点击右上角「+ 新建提问」添加</div>`
+              : nbList
+                  .map(
+                    (np) => `
+                    <div class="ed-row">
+                      <div style="min-width:0;flex:1">
+                        <div class="ed-title" style="font-size:13.5px">${esc(np.title)}</div>
+                        <div class="ed-sub">${esc(np.text)}</div>
+                      </div>
+                      <div class="row" style="gap:6px;flex-shrink:0">
+                        <button class="icon-btn" data-action="open-nb-prompt-editor" data-id="${esc(np.id)}" data-tip="编辑提问" aria-label="编辑提问">${ico('edit', 13)}</button>
+                        <button class="icon-btn" data-action="ask-delete-prompt" data-kind="nb" data-id="${esc(np.id)}" data-title="${esc(np.title)}" data-tip="删除提问" aria-label="删除提问">${ico('trash', 13)}</button>
+                        <button class="btn btn-sm" data-action="copy-nb-prompt" data-id="${esc(np.id)}">${ico('copy', 13)}<span>复制</span></button>
+                      </div>
+                    </div>
+                  `,
+                  )
+                  .join('')
+          }
         </section>
       </div>
     </div>
@@ -2094,8 +3295,15 @@ function renderPromptsSection(): string {
 }
 
 function renderFocusedWorkflow(wf: WorkflowDef): string {
-  const matchedPrompts = state.prompts.filter((p) => wf.promptKeys.some((k) => p.id.startsWith(k) || p.title.includes(k)));
-  const matchedNb = NB_PROMPTS.filter((np) => wf.nbIds.includes(np.id));
+  const cfg = state.wfConfigs?.[wf.id];
+  const matchedPrompts = cfg
+    ? cfg.aiIds.map((id) => state.prompts.find((p) => p.id === id)).filter((x): x is PromptItem => !!x)
+    : state.prompts.filter((p) => wf.promptKeys.some((k) => p.id.startsWith(k) || p.title.includes(k)));
+  const nbList = state.nbPrompts || [];
+  const matchedNb = cfg
+    ? cfg.nbIds.map((id) => nbList.find((n) => n.id === id)).filter((x): x is NbPromptItem => !!x)
+    : nbList.filter((np) => wf.nbIds.includes(np.id));
+  const quickItems = cfg?.quickItems || [];
 
   return `
     <div class="stack-lg">
@@ -2112,7 +3320,7 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
           ${wf.steps
             .map(
               ([title, desc], idx) => `
-                <div>
+                <div class="reveal-pending" data-reveal-key="wf-${wf.id}-step-${idx}" style="--reveal-delay:${idx * 55}ms">
                   <div class="sr-num num">0${idx + 1}</div>
                   <div class="sr-title">${esc(title)}</div>
                   <div class="sr-desc">${esc(desc)}</div>
@@ -2125,8 +3333,14 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
 
       <section class="ed-section">
         <div class="ed-head">
-          <h2 class="ed-h2">配套提示词与快捷入口</h2>
-          <span class="muted">点击直接复制并粘贴至对应平台</span>
+          <div class="row" style="gap:10px">
+            <h2 class="ed-h2">配套提示词与快捷入口</h2>
+            <span class="muted">点击直接复制或打开对应平台</span>
+          </div>
+          <button class="text-link" data-action="open-wf-add" data-wf="${esc(wf.id)}">
+            ${ico('plus', 13)}
+            <span>添加入口</span>
+          </button>
         </div>
         <div>
           ${matchedPrompts
@@ -2137,9 +3351,10 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
                     <div class="ed-title">${esc(p.title)}</div>
                     <div class="ed-sub">${esc(p.scope)}${p.setting ? ` · ${esc(p.setting)}` : ''}</div>
                   </div>
-                  <div class="row" style="flex-shrink:0;gap:14px">
-                    <button class="text-link" style="color:var(--text-secondary)" data-action="goto-prompt" data-prompt="${esc(p.id)}">查看全文</button>
+                  <div class="row" style="flex-shrink:0;gap:12px">
+                    <button class="text-link" style="color:var(--text-secondary)" data-action="open-prompt-drawer" data-prompt="${esc(p.id)}">查看全文</button>
                     <button class="text-link" data-action="copy-ai-prompt" data-prompt="${esc(p.id)}">${ico('copy', 13)}<span>复制模板</span></button>
+                    <button class="icon-btn" data-action="wf-remove-item" data-wf="${esc(wf.id)}" data-item-type="ai" data-id="${esc(p.id)}" data-tip="从当前工作流移除" aria-label="移除">${ico('x', 13)}</button>
                   </div>
                 </div>
               `,
@@ -2153,9 +3368,37 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
                     <div class="ed-title">NotebookLM · ${esc(np.title)}</div>
                     <div class="ed-sub">${esc(np.text)}</div>
                   </div>
-                  <button class="text-link" data-action="copy-nb-prompt" data-id="${np.id}">${ico('copy', 13)}<span>复制提问</span></button>
+                  <div class="row" style="flex-shrink:0;gap:10px">
+                    <button class="text-link" data-action="copy-nb-prompt" data-id="${esc(np.id)}">${ico('copy', 13)}<span>复制提问</span></button>
+                    <button class="icon-btn" data-action="wf-remove-item" data-wf="${esc(wf.id)}" data-item-type="nb" data-id="${esc(np.id)}" data-tip="从当前工作流移除" aria-label="移除">${ico('x', 13)}</button>
+                  </div>
                 </div>
               `,
+            )
+            .join('')}
+          ${quickItems
+            .map((qi) =>
+              qi.kind === 'link'
+                ? `<div class="ed-row">
+                     <div style="min-width:0;flex:1">
+                       <div class="ed-title">${esc(qi.title)}</div>
+                       <div class="ed-sub">${esc(qi.desc || qi.url || '')}</div>
+                     </div>
+                     <div class="row" style="flex-shrink:0;gap:10px">
+                       <button class="text-link" data-action="open-link" data-url="${esc(qi.url || '')}"><span>打开</span>${ico('arrowUpRight', 13)}</button>
+                       <button class="icon-btn" data-action="wf-remove-item" data-wf="${esc(wf.id)}" data-item-type="quick" data-id="${esc(qi.id)}" data-tip="移除" aria-label="移除">${ico('x', 13)}</button>
+                     </div>
+                   </div>`
+                : `<div class="ed-row">
+                     <div style="min-width:0;flex:1">
+                       <div class="ed-title">${esc(qi.title)}</div>
+                       <div class="ed-sub">${esc(qi.desc || qi.text || '')}</div>
+                     </div>
+                     <div class="row" style="flex-shrink:0;gap:10px">
+                       <button class="text-link" data-action="copy-wf-quick" data-wf="${esc(wf.id)}" data-id="${esc(qi.id)}">${ico('copy', 13)}<span>复制</span></button>
+                       <button class="icon-btn" data-action="wf-remove-item" data-wf="${esc(wf.id)}" data-item-type="quick" data-id="${esc(qi.id)}" data-tip="移除" aria-label="移除">${ico('x', 13)}</button>
+                     </div>
+                   </div>`,
             )
             .join('')}
           ${
@@ -2169,6 +3412,11 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
                  </div>`
               : ''
           }
+          ${
+            matchedPrompts.length === 0 && matchedNb.length === 0 && quickItems.length === 0 && wf.id !== 'wf-04'
+              ? `<div class="muted" style="padding:12px 0">当前工作流暂无配套条目，点击右上角「+ 添加入口」可关联模板或新建快捷提示词</div>`
+              : ''
+          }
         </div>
       </section>
     </div>
@@ -2176,7 +3424,7 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
 }
 
 function renderWorkflowsTab(): string {
-  const totalTemplates = state.prompts.length + NB_PROMPTS.length;
+  const totalTemplates = state.prompts.length + (state.nbPrompts?.length || 0);
   const focusedWf = WORKFLOW_DEFS.find((w) => w.id === activeWorkflow);
 
   return `
@@ -2276,12 +3524,7 @@ function renderMaintenanceTab(): string {
           </div>
           <div class="row" style="gap:14px;flex-shrink:0">
             <button class="text-link" data-action="campus-login" data-service="core" ${busy || loginRunning ? 'disabled' : ''}>${loginRunning ? '等待扫码' : '扫码续期'}</button>
-            ${
-              confirmLogout
-                ? `<button class="btn btn-sm btn-danger" data-action="confirm-logout" ${busy ? 'disabled' : ''}>确认清空</button>
-                   <button class="btn btn-sm" data-action="cancel-logout">取消</button>`
-                : `<button class="text-danger" data-action="ask-logout" ${busy ? 'disabled' : ''}>清除</button>`
-            }
+            <button class="text-danger" data-action="ask-logout" ${busy ? 'disabled' : ''}>清除</button>
           </div>
         </div>
       </section>
@@ -2308,12 +3551,7 @@ function renderMaintenanceTab(): string {
                          </div>
                          <div class="row" style="gap:14px;flex-shrink:0">
                            <button class="text-link" style="color:var(--text-secondary)" data-action="open-finder" data-path="${esc(item.rel)}">查看</button>
-                           ${
-                             confirmCleanRel === item.rel
-                               ? `<button class="btn btn-sm btn-danger" data-action="confirm-clean" data-path="${esc(item.rel)}" ${busy ? 'disabled' : ''}>确认清空</button>
-                                  <button class="btn btn-sm" data-action="cancel-clean">取消</button>`
-                               : `<button class="text-link" data-action="ask-clean" data-path="${esc(item.rel)}">清空</button>`
-                           }
+                           <button class="text-link" data-action="ask-clean" data-path="${esc(item.rel)}" data-count="${item.count}" data-mb="${item.mb}" ${busy ? 'disabled' : ''}>清空</button>
                          </div>
                        </div>
                      `,
@@ -2331,8 +3569,9 @@ function renderMaintenanceTab(): string {
 function render(resetWindowScroll = false) {
   const activeEl = document.activeElement as HTMLInputElement | null;
   const activeId = activeEl?.id || '';
-  const selStart = activeEl && 'selectionStart' in activeEl ? activeEl.selectionStart : null;
-  const selEnd = activeEl && 'selectionEnd' in activeEl ? activeEl.selectionEnd : null;
+  const inMainRoot = !!(activeEl && root.contains(activeEl));
+  const selStart = inMainRoot && activeEl && 'selectionStart' in activeEl ? activeEl.selectionStart : null;
+  const selEnd = inMainRoot && activeEl && 'selectionEnd' in activeEl ? activeEl.selectionEnd : null;
 
   const winX = window.scrollX;
   const winY = window.scrollY;
@@ -2340,6 +3579,7 @@ function render(resetWindowScroll = false) {
 
   if (loading) {
     root.innerHTML = `<div class="shell"><div class="view-stage muted" style="padding-top:48px;text-align:center">正在加载学习工作台</div></div>`;
+    renderToastRoot();
     return;
   }
 
@@ -2356,7 +3596,6 @@ function render(resetWindowScroll = false) {
   const cp = state.campus || EMPTY_CAMPUS;
   const authed = !!(cp.auth?.loggedIn || cp.auth?.hasLocalSession);
   const refreshAction = (state.tab === 'today' || state.tab === 'campus') && authed ? 'campus-refresh' : 'refresh';
-  const hasAlerts = loginRunning || (busy && !!busyText) || !!toast;
 
   root.innerHTML = `
     <div class="shell">
@@ -2374,31 +3613,22 @@ function render(resetWindowScroll = false) {
           <button class="nav-link ${state.tab === 'maintenance' ? 'active' : ''}" data-action="tab" data-tab="maintenance">维护</button>
         </nav>
         <div class="nav-right">
+          <div class="nav-dd-wrap" id="nav-quick-wrap">
+            <button class="nav-action" type="button" data-action="toggle-quick-dd" data-dd-trigger="quick-nav" aria-haspopup="listbox" aria-expanded="${activeDropdown?.id === 'quick-nav' ? 'true' : 'false'}">
+              ${ico('compass', 13)}
+              <span>直达</span>
+              ${ico('chevronDown', 12)}
+            </button>
+          </div>
           <button class="nav-action" data-action="campus-login" data-service="core" ${busy || loginRunning ? 'disabled' : ''}>
             <span class="dot ${authed ? 'green' : 'amber'}"></span>
             <span>${loginRunning ? '等待扫码' : '统一认证'}</span>
           </button>
-          <button class="nav-action" data-action="${refreshAction}" ${busy || loginRunning ? 'disabled' : ''}>
+          <button class="nav-action" data-action="${refreshAction}" ${busy || loginRunning ? 'disabled' : ''} data-tip="刷新工作台数据">
             <span>刷新</span>
           </button>
         </div>
       </header>
-      ${
-        hasAlerts
-          ? `<div class="toast-stack">
-               ${
-                 loginRunning
-                   ? `<div class="toast">
-                        <span>${esc(cleanCopy(loginMessage) || '已弹出独立 Chrome 扫码窗口，请使用微信扫码，完成后窗口自动收起')}</span>
-                        <button class="btn btn-sm" data-action="campus-login-cancel">取消扫码</button>
-                      </div>`
-                   : ''
-               }
-               ${busy && busyText ? `<div class="toast"><span>${esc(cleanCopy(busyText))}</span></div>` : ''}
-               ${toast ? `<div class="toast ${toast.isErr ? 'err' : ''}"><span>${esc(toast.text)}</span></div>` : ''}
-             </div>`
-          : ''
-      }
       <main class="view-stage ${viewAnim}">
         ${bodyHtml}
       </main>
@@ -2417,8 +3647,13 @@ function render(resetWindowScroll = false) {
   }
   syncScrollChrome();
   syncSegmentedControls();
+  syncScrollReveal();
+  renderToastRoot();
+  if (activeOverlay && !overlayRoot.contains(document.activeElement)) {
+    renderOverlay(false);
+  }
 
-  if (activeId) {
+  if (inMainRoot && activeId) {
     const nextInput = document.getElementById(activeId) as HTMLInputElement | null;
     if (nextInput) {
       nextInput.focus();
@@ -2433,10 +3668,9 @@ function render(resetWindowScroll = false) {
   }
 }
 
-root.addEventListener('input', (ev) => {
+function handleInputEvent(ev: Event) {
   const el = ev.target as HTMLElement;
   if (el.id === 'new-name') newName = (el as HTMLInputElement).value;
-  else if (el.id === 'new-kind') newKind = (el as HTMLSelectElement).value;
   else if (el.id === 'campus-search') {
     linkSearch = (el as HTMLInputElement).value;
     render();
@@ -2448,13 +3682,25 @@ root.addEventListener('input', (ev) => {
     const hint = document.getElementById('bm-url-hint');
     if (hint) hint.textContent = valid ? '' : '请输入以 http:// 或 https:// 开头的完整链接';
   } else if (el.id === 'bm-desc') bmDesc = (el as HTMLInputElement).value;
-  else if (el.id === 'bm-group') bmGroup = (el as HTMLSelectElement).value;
   else if (el.id === 'lib-query') libQuery = (el as HTMLInputElement).value;
-  else if (el.id === 'lib-field') libField = (el as HTMLSelectElement).value;
-  else if (el.id === 'seat-campus') seatCampus = (el as HTMLSelectElement).value;
   else if (el.id === 'seat-floor') seatFloor = (el as HTMLInputElement).value;
-  else if (el.id === 'seat-cat') seatCategory = (el as HTMLSelectElement).value;
-});
+  else if (el.id === 'new-cat-title') newCatTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'cat-edit-input') catEditTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'sync-new-folder') syncNewFolderName = (el as HTMLInputElement).value;
+  else if (el.id === 'ai-edit-title') aiEditTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'ai-edit-scope') aiEditScope = (el as HTMLInputElement).value;
+  else if (el.id === 'ai-edit-setting') aiEditSetting = (el as HTMLInputElement).value;
+  else if (el.id === 'ai-edit-prompt') aiEditPrompt = (el as HTMLTextAreaElement).value;
+  else if (el.id === 'nb-edit-title') nbEditTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'nb-edit-text') nbEditText = (el as HTMLTextAreaElement).value;
+  else if (el.id === 'wf-add-title') wfAddTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'wf-add-desc') wfAddDesc = (el as HTMLInputElement).value;
+  else if (el.id === 'wf-add-text') wfAddText = (el as HTMLTextAreaElement).value;
+  else if (el.id === 'wf-add-url') wfAddUrl = (el as HTMLInputElement).value;
+}
+
+root.addEventListener('input', handleInputEvent);
+overlayRoot.addEventListener('input', handleInputEvent);
 
 root.addEventListener('keydown', async (ev) => {
   const el = ev.target as HTMLElement;
@@ -2469,10 +3715,31 @@ root.addEventListener('keydown', async (ev) => {
   }
 });
 
-root.addEventListener('change', (ev) => {
+overlayRoot.addEventListener('keydown', (ev) => {
+  const el = ev.target as HTMLElement;
+  if (ev.key === 'Enter' && el.id === 'new-name' && !busy) {
+    ev.preventDefault();
+    const submitBtn = overlayRoot.querySelector<HTMLElement>('[data-action="create-unit"]');
+    if (submitBtn) void handleAction(submitBtn);
+  }
+});
+
+function handleChangeEvent(ev: Event) {
   const el = ev.target as HTMLInputElement;
   if (el.id === 'bm-pin') {
     bmPin = el.checked;
+    return;
+  }
+  if (el.id === 'sync-download-files') {
+    syncModalDownload = el.checked;
+    renderOverlay(false);
+    return;
+  }
+  const syncUnit = el.dataset?.syncUnit;
+  if (syncUnit) {
+    if (el.checked) syncSelectedUnits.add(syncUnit);
+    else syncSelectedUnits.delete(syncUnit);
+    renderOverlay(false);
     return;
   }
   const src = el.dataset?.inboxSrc;
@@ -2481,14 +3748,37 @@ root.addEventListener('change', (ev) => {
     else selectedInboxSrcs.delete(src);
     render();
   }
-});
+}
 
-root.addEventListener('click', async (ev) => {
-  const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
-  if (!btn) return;
+root.addEventListener('change', handleChangeEvent);
+overlayRoot.addEventListener('change', handleChangeEvent);
+
+async function handleAction(btn: HTMLElement) {
   const action = btn.dataset.action;
+  if (!action) return;
 
-  if (action === 'tab') {
+  if (action === 'close-overlay') {
+    closeOverlay();
+  } else if (action === 'dismiss-toast') {
+    dismissToast();
+  } else if (action === 'toggle-quick-dd') {
+    if (activeDropdown?.id === 'quick-nav') {
+      closeDropdown();
+    } else {
+      openQuickNavDropdown(btn, false);
+    }
+  } else if (action === 'scroll-dir-cat') {
+    const catId = btn.dataset.catId || '';
+    const target = catId ? document.getElementById(`dir-cat-${catId}`) : null;
+    if (target) {
+      activeAnchorCat = catId;
+      for (const pill of root.querySelectorAll<HTMLElement>('.anchor-pill[data-cat-id]')) {
+        pill.classList.toggle('active', pill.dataset.catId === catId);
+      }
+      const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 96);
+      window.scrollTo({ top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    }
+  } else if (action === 'tab') {
     const nextTab = (btn.dataset.tab as Tab) || 'today';
     const nextIdx = TAB_ORDER[nextTab] ?? 0;
     if (nextTab !== state.tab) {
@@ -2496,10 +3786,8 @@ root.addEventListener('click', async (ev) => {
       lastTabIndex = nextIdx;
     }
     state.tab = nextTab;
-    confirmCleanRel = '';
-    confirmLogout = false;
-    confirmDeleteLinkUrl = '';
-    confirmDeleteLinkId = '';
+    closeOverlay(true);
+    closeDropdown(true);
     render(true);
   } else if (action === 'campus-subview') {
     const nextSub = (btn.dataset.sub as CampusSubView) || 'links';
@@ -2516,9 +3804,6 @@ root.addEventListener('click', async (ev) => {
     render();
   } else if (action === 'toggle-manage-links') {
     manageLinksMode = !manageLinksMode;
-    confirmDeleteLinkUrl = '';
-    confirmDeleteLinkId = '';
-    confirmDeleteScope = '';
     render();
   } else if (action === 'select-file-layer') {
     activeFileLayer = btn.dataset.layer || 'all';
@@ -2530,8 +3815,6 @@ root.addEventListener('click', async (ev) => {
     render();
   } else if (action === 'select-campus-cat') {
     activeCampusCat = btn.dataset.cat || 'pinned';
-    confirmDeleteLinkUrl = '';
-    confirmDeleteLinkId = '';
     render();
   } else if (action === 'select-live-section') {
     activeLiveSection = (btn.dataset.section as LiveSection) || 'canvas';
@@ -2570,11 +3853,32 @@ root.addEventListener('click', async (ev) => {
     linkSearch = '';
     render();
   } else if (action === 'toggle-bm-form') {
-    showBookmarkForm = !showBookmarkForm;
-    render();
+    const lv = state.campus?.links || EMPTY_CAMPUS.links;
+    bmEditId = '';
+    bmOldUrl = '';
+    bmName = '';
+    bmUrl = '';
+    bmDesc = '';
+    bmGroup = lv.allCategories?.[0]?.title || lv.categories?.[0]?.title || '校园服务';
+    bmPin = true;
+    openOverlay({ type: 'drawer-bookmark' });
+  } else if (action === 'edit-bookmark') {
+    const lv = state.campus?.links || EMPTY_CAMPUS.links;
+    bmEditId = btn.dataset.id || '';
+    bmOldUrl = btn.dataset.url || '';
+    bmName = btn.dataset.name || '';
+    bmUrl = btn.dataset.url || '';
+    bmDesc = btn.dataset.desc || '';
+    bmGroup = btn.dataset.group || lv.allCategories?.[0]?.title || lv.categories?.[0]?.title || '校园服务';
+    bmPin = btn.dataset.pinned === 'true';
+    openOverlay({ type: 'drawer-bookmark' });
   } else if (action === 'add-bookmark') {
     if (!bmName.trim() || !bmUrl.trim()) {
       showToast('请填写网址名称和 http(s):// 链接', true);
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(bmUrl.trim())) {
+      showToast('链接需以 http:// 或 https:// 开头', true);
       return;
     }
     const res = await callTool('app_bookmark_add', {
@@ -2589,9 +3893,99 @@ root.addEventListener('click', async (ev) => {
       bmName = '';
       bmUrl = '';
       bmDesc = '';
-      showBookmarkForm = false;
+      closeOverlay();
       render();
       showToast(res.message || '已添加书签');
+    }
+  } else if (action === 'save-bookmark-edit') {
+    if (!bmName.trim() || !bmUrl.trim()) {
+      showToast('请填写网址名称和 http(s):// 链接', true);
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(bmUrl.trim())) {
+      showToast('链接需以 http:// 或 https:// 开头', true);
+      return;
+    }
+    const res = await callTool('app_bookmark_update', {
+      id: bmEditId,
+      url: bmOldUrl,
+      newUrl: bmUrl.trim(),
+      name: bmName.trim(),
+      description: bmDesc.trim(),
+      group: bmGroup,
+      pin: bmPin,
+    });
+    if (res?.links) {
+      state.campus.links = res.links;
+      bmEditId = '';
+      bmOldUrl = '';
+      closeOverlay();
+      render();
+      showToast(res.message || '已更新网址');
+    }
+  } else if (action === 'open-cat-manager') {
+    newCatTitle = '';
+    catEditId = '';
+    catEditTitle = '';
+    openOverlay({ type: 'drawer-manage-categories' });
+  } else if (action === 'add-cat') {
+    if (!newCatTitle.trim()) {
+      showToast('请先输入分类名称', true);
+      return;
+    }
+    const res = await callTool('app_bookmark_category_manage', { action: 'add', title: newCatTitle.trim() });
+    if (res?.links) {
+      state.campus.links = res.links;
+      newCatTitle = '';
+      render();
+      renderOverlay(false);
+      showToast(res.message || '已添加分类');
+    }
+  } else if (action === 'start-cat-rename') {
+    catEditId = btn.dataset.catId || '';
+    catEditTitle = btn.dataset.title || '';
+    renderOverlay(true);
+  } else if (action === 'cancel-cat-rename') {
+    catEditId = '';
+    catEditTitle = '';
+    renderOverlay(false);
+  } else if (action === 'save-cat-rename') {
+    const cid = btn.dataset.catId || catEditId;
+    if (!catEditTitle.trim()) {
+      showToast('分类名称不能为空', true);
+      return;
+    }
+    const res = await callTool('app_bookmark_category_manage', {
+      action: 'rename',
+      categoryId: cid,
+      newTitle: catEditTitle.trim(),
+    });
+    if (res?.links) {
+      state.campus.links = res.links;
+      catEditId = '';
+      catEditTitle = '';
+      render();
+      renderOverlay(false);
+      showToast(res.message || '已重命名分类');
+    }
+  } else if (action === 'move-cat') {
+    const cid = btn.dataset.catId || '';
+    const direction = btn.dataset.dir || 'up';
+    const res = await callTool('app_bookmark_category_manage', { action: 'move', categoryId: cid, direction });
+    if (res?.links) {
+      state.campus.links = res.links;
+      render();
+      renderOverlay(false);
+    }
+  } else if (action === 'delete-cat') {
+    const cid = btn.dataset.catId || '';
+    const title = btn.dataset.title || '';
+    const res = await callTool('app_bookmark_category_manage', { action: 'delete', categoryId: cid, title });
+    if (res?.links) {
+      state.campus.links = res.links;
+      render();
+      renderOverlay(false);
+      showToast(res.message || '已删除分类');
     }
   } else if (action === 'pin-bookmark') {
     const url = btn.dataset.url || '';
@@ -2603,28 +3997,12 @@ root.addEventListener('click', async (ev) => {
   } else if (action === 'ask-remove-bookmark') {
     const url = btn.dataset.url || '';
     const id = btn.dataset.id || '';
-    const scope = btn.dataset.scope || '';
-    if (confirmDeleteLinkUrl === url && confirmDeleteScope === scope) {
-      confirmDeleteLinkUrl = '';
-      confirmDeleteLinkId = '';
-      confirmDeleteScope = '';
-    } else {
-      confirmDeleteLinkUrl = url;
-      confirmDeleteLinkId = id;
-      confirmDeleteScope = scope;
-    }
-    render();
-  } else if (action === 'cancel-remove-bookmark') {
-    confirmDeleteLinkUrl = '';
-    confirmDeleteLinkId = '';
-    confirmDeleteScope = '';
-    render();
+    const name = btn.dataset.name || url;
+    openOverlay({ type: 'modal-delete-link', url, id, name });
   } else if (action === 'confirm-remove-bookmark') {
-    const url = btn.dataset.url || confirmDeleteLinkUrl;
-    const id = btn.dataset.id || confirmDeleteLinkId;
-    confirmDeleteLinkUrl = '';
-    confirmDeleteLinkId = '';
-    confirmDeleteScope = '';
+    const url = btn.dataset.url || '';
+    const id = btn.dataset.id || '';
+    closeOverlay();
     const res = await callTool('app_bookmark_remove', { url, id });
     if (res?.links) {
       state.campus.links = res.links;
@@ -2639,16 +4017,13 @@ root.addEventListener('click', async (ev) => {
     pendingAfterLogin = null;
     loginRunning = false;
     loginMessage = '';
+    renderToastRoot();
     const res = await callTool('app_campus_login_cancel', {});
     if (res?.message) showToast(res.message);
   } else if (action === 'ask-logout') {
-    confirmLogout = true;
-    render();
-  } else if (action === 'cancel-logout') {
-    confirmLogout = false;
-    render();
+    openOverlay({ type: 'modal-logout' });
   } else if (action === 'confirm-logout') {
-    confirmLogout = false;
+    closeOverlay();
     const res = await callTool('app_campus_logout', {}, '正在清除本地登录态与独立浏览器 Profile');
     if (res?.campus) {
       state.campus = res.campus;
@@ -2686,6 +4061,53 @@ root.addEventListener('click', async (ev) => {
   } else if (action === 'filter-weekday') {
     timetableWeekdayFilter = Number(btn.dataset.day || 0);
     render();
+  } else if (action === 'open-canvas-sync' || action === 'open-canvas-links') {
+    const courseId = btn.dataset.courseId || '';
+    const courseName = btn.dataset.courseName || '';
+    const course = (state.campus?.courses || []).find((c) => String(c.id) === String(courseId));
+    const linked = course?.linkedUnits?.length ? course.linkedUnits : course?.linkedUnit ? [course.linkedUnit] : [];
+    syncModalCourseId = courseId;
+    syncModalCourseName = courseName || course?.name || '';
+    syncModalMode = action === 'open-canvas-links' ? 'links' : 'sync';
+    syncModalDownload = btn.dataset.download === 'true';
+    syncModalStayTab = btn.dataset.stay || state.tab;
+    syncSelectedUnits = new Set(linked);
+    syncNewFolderName = '';
+    openOverlay({ type: 'modal-canvas-sync' });
+  } else if (action === 'confirm-canvas-links') {
+    const rels = Array.from(syncSelectedUnits);
+    const newFolder = syncNewFolderName.trim();
+    closeOverlay();
+    const res = await callTool(
+      'app_canvas_set_course_links',
+      { courseId: syncModalCourseId, targetUnitRels: rels, newFolderName: newFolder },
+      '正在保存课程目录关联',
+    );
+    if (res) {
+      applyDashboard(res);
+      showToast(res.message || '已更新目录关联');
+    }
+  } else if (action === 'confirm-canvas-sync') {
+    const rels = Array.from(syncSelectedUnits);
+    const newFolder = syncNewFolderName.trim();
+    if (rels.length === 0 && !newFolder) {
+      showToast('请至少勾选 1 个目标目录或输入新建目录名称', true);
+      return;
+    }
+    const courseId = syncModalCourseId;
+    const courseName = syncModalCourseName;
+    const downloadFiles = syncModalDownload;
+    const stayOnTab = syncModalStayTab;
+    closeOverlay();
+    const res = await callTool(
+      'app_canvas_sync_course',
+      { courseId, courseName, targetUnitRels: rels, newFolderName: newFolder, downloadFiles, stayOnTab },
+      downloadFiles ? `正在将「${courseName}」的作业与新课件同步至选定目录` : `正在将「${courseName}」的作业说明同步至选定目录`,
+    );
+    if (res) {
+      applyDashboard(res);
+      showToast(res.message || '已同步至本地课程目录');
+    }
   } else if (action === 'sync-canvas-course') {
     const courseId = btn.dataset.courseId || '';
     const courseName = btn.dataset.courseName || '';
@@ -2737,16 +4159,25 @@ root.addEventListener('click', async (ev) => {
     const relPath = btn.dataset.path || '';
     const res = await callTool('app_open_in_finder', { relPath });
     if (res) showToast(`已在 Finder 打开 ${relPath}`);
+  } else if (action === 'open-handoff-drawer') {
+    if (state.detail?.handoff) {
+      openOverlay({
+        type: 'drawer-handoff',
+        unitName: state.detail.name,
+        unitId: state.detail.id,
+        content: state.detail.handoff,
+      });
+    }
+  } else if (action === 'copy-handoff') {
+    if (state.detail?.handoff) {
+      await copyText(state.detail.handoff, '已复制历史进度');
+    }
   } else if (action === 'ask-pack-nb') {
     const unitPath = btn.dataset.unit || '';
-    confirmPackUnit = confirmPackUnit === unitPath ? '' : unitPath;
-    render();
-  } else if (action === 'cancel-pack-nb') {
-    confirmPackUnit = '';
-    render();
+    if (unitPath) openOverlay({ type: 'modal-pack-nb', unitId: unitPath });
   } else if (action === 'confirm-pack-nb') {
     const unitPath = btn.dataset.unit || '';
-    confirmPackUnit = '';
+    closeOverlay();
     const res = await callTool('app_pack_notebooklm', { unitPath, includeOffice: false });
     if (res) {
       if (res.detail) state.detail = res.detail;
@@ -2795,8 +4226,7 @@ root.addEventListener('click', async (ev) => {
       showToast(res.message || '已批量归位');
     }
   } else if (action === 'toggle-new') {
-    showNewForm = !showNewForm;
-    render();
+    openOverlay({ type: 'drawer-new-unit' });
   } else if (action === 'create-unit') {
     if (!newName.trim()) {
       showToast('请先输入名称', true);
@@ -2804,8 +4234,8 @@ root.addEventListener('click', async (ev) => {
     }
     const res = await callTool('app_create_unit', { kind: newKind, name: newName.trim() });
     if (res) {
-      showNewForm = false;
       newName = '';
+      closeOverlay();
       applyDashboard(res);
       showToast(res.message || '创建完成');
     }
@@ -2816,8 +4246,12 @@ root.addEventListener('click', async (ev) => {
   } else if (action === 'open-link') {
     const url = btn.dataset.url || '';
     if (url) await openExternal(url);
+  } else if (action === 'open-prompt-drawer') {
+    const promptId = btn.dataset.prompt || '';
+    if (promptId) openOverlay({ type: 'drawer-prompt', promptId });
   } else if (action === 'goto-prompt') {
     selectedPromptId = btn.dataset.prompt || '';
+    closeOverlay(true);
     if (state.tab !== 'workflows') {
       pendingViewAnim = TAB_ORDER.workflows > lastTabIndex ? 'view-enter-right' : 'view-enter-left';
       lastTabIndex = TAB_ORDER.workflows;
@@ -2833,17 +4267,139 @@ root.addEventListener('click', async (ev) => {
     const p = state.prompts.find((x) => x.id === btn.dataset.prompt);
     if (p) await copyText(p.prompt, `已复制「${p.title}」`);
   } else if (action === 'copy-nb-prompt') {
-    const np = NB_PROMPTS.find((x) => x.id === btn.dataset.id);
+    const nbList = state.nbPrompts?.length ? state.nbPrompts : NB_PROMPTS;
+    const np = nbList.find((x) => x.id === btn.dataset.id);
     if (np) await copyText(np.text, `已复制「${np.title}」`);
+  } else if (action === 'open-ai-prompt-editor') {
+    const pid = btn.dataset.prompt || '';
+    const existing = pid ? state.prompts.find((x) => x.id === pid) : undefined;
+    aiEditId = existing?.id || '';
+    aiEditTitle = existing?.title || '';
+    aiEditScope = existing?.scope || '';
+    aiEditSetting = existing?.setting || '';
+    aiEditPrompt = existing?.prompt || '';
+    openOverlay({ type: 'drawer-ai-prompt' });
+  } else if (action === 'save-ai-prompt') {
+    if (!aiEditTitle.trim() || !aiEditPrompt.trim()) {
+      showToast('请填写模板名称与正文内容', true);
+      return;
+    }
+    const res = await callTool('app_prompt_save', {
+      kind: 'ai',
+      id: aiEditId,
+      title: aiEditTitle.trim(),
+      scope: aiEditScope.trim(),
+      setting: aiEditSetting.trim(),
+      prompt: aiEditPrompt.trim(),
+    });
+    if (res) {
+      if (res.savedId) selectedPromptId = res.savedId;
+      applyDashboard(res);
+      closeOverlay();
+      showToast(res.message || '已保存 AI Studio 模板');
+    }
+  } else if (action === 'open-nb-prompt-editor') {
+    const pid = btn.dataset.id || '';
+    const nbList = state.nbPrompts || [];
+    const existing = pid ? nbList.find((x) => x.id === pid) : undefined;
+    nbEditId = existing?.id || '';
+    nbEditTitle = existing?.title || '';
+    nbEditText = existing?.text || '';
+    openOverlay({ type: 'drawer-nb-prompt' });
+  } else if (action === 'save-nb-prompt') {
+    if (!nbEditTitle.trim() || !nbEditText.trim()) {
+      showToast('请填写提问名称与正文', true);
+      return;
+    }
+    const res = await callTool('app_prompt_save', {
+      kind: 'nb',
+      id: nbEditId,
+      title: nbEditTitle.trim(),
+      text: nbEditText.trim(),
+    });
+    if (res) {
+      applyDashboard(res);
+      closeOverlay();
+      showToast(res.message || '已保存 NotebookLM 提问模板');
+    }
+  } else if (action === 'ask-delete-prompt') {
+    const kind = (btn.dataset.kind as 'ai' | 'nb') || 'ai';
+    const id = btn.dataset.id || '';
+    const title = btn.dataset.title || id;
+    if (id) openOverlay({ type: 'modal-delete-prompt', kind, id, title });
+  } else if (action === 'confirm-delete-prompt') {
+    const kind = btn.dataset.kind || 'ai';
+    const id = btn.dataset.id || '';
+    closeOverlay();
+    const res = await callTool('app_prompt_delete', { kind, id });
+    if (res) {
+      applyDashboard(res);
+      showToast(res.message || '已删除模板');
+    }
+  } else if (action === 'open-wf-add') {
+    wfAddId = btn.dataset.wf || activeWorkflow;
+    wfAddMode = state.prompts.length > 0 ? 'bind_ai' : 'custom_prompt';
+    wfAddBindPromptId = state.prompts[0]?.id || state.nbPrompts[0]?.id || '';
+    wfAddTitle = '';
+    wfAddDesc = '';
+    wfAddText = '';
+    wfAddUrl = '';
+    openOverlay({ type: 'drawer-wf-add' });
+  } else if (action === 'save-wf-add') {
+    const payload: Record<string, unknown> = { wfId: wfAddId, mode: wfAddMode };
+    if (wfAddMode === 'bind_ai' || wfAddMode === 'bind_nb') {
+      const fallbackId = wfAddMode === 'bind_ai' ? state.prompts[0]?.id : state.nbPrompts[0]?.id;
+      const pid = wfAddBindPromptId || fallbackId || '';
+      if (!pid) {
+        showToast('当前模板库无可关联条目', true);
+        return;
+      }
+      payload.promptId = pid;
+    } else if (wfAddMode === 'custom_prompt') {
+      if (!wfAddTitle.trim() || !wfAddText.trim()) {
+        showToast('请填写名称与提示词正文', true);
+        return;
+      }
+      payload.title = wfAddTitle.trim();
+      payload.desc = wfAddDesc.trim();
+      payload.text = wfAddText.trim();
+    } else if (wfAddMode === 'custom_link') {
+      if (!wfAddTitle.trim() || !/^https?:\/\/.+/i.test(wfAddUrl.trim())) {
+        showToast('请填写名称与 http(s):// 开头的网址', true);
+        return;
+      }
+      payload.title = wfAddTitle.trim();
+      payload.desc = wfAddDesc.trim();
+      payload.url = wfAddUrl.trim();
+    }
+    const res = await callTool('app_wf_item_save', payload);
+    if (res) {
+      applyDashboard(res);
+      closeOverlay();
+      showToast(res.message || '已添加至工作流');
+    }
+  } else if (action === 'wf-remove-item') {
+    const wfId = btn.dataset.wf || '';
+    const itemType = btn.dataset.itemType || '';
+    const id = btn.dataset.id || '';
+    const res = await callTool('app_wf_item_remove', { wfId, itemType, id });
+    if (res) {
+      applyDashboard(res);
+      showToast(res.message || '已移除');
+    }
+  } else if (action === 'copy-wf-quick') {
+    const wfId = btn.dataset.wf || '';
+    const id = btn.dataset.id || '';
+    const qi = (state.wfConfigs?.[wfId]?.quickItems || []).find((x) => x.id === id);
+    if (qi?.text) await copyText(qi.text, `已复制「${qi.title}」`);
   } else if (action === 'ask-clean') {
-    confirmCleanRel = btn.dataset.path || '';
-    render();
-  } else if (action === 'cancel-clean') {
-    confirmCleanRel = '';
-    render();
+    const cacheRel = btn.dataset.path || '';
+    const count = Number(btn.dataset.count || 0);
+    const mb = Number(btn.dataset.mb || 0);
+    if (cacheRel) openOverlay({ type: 'modal-clean', cacheRel, count, mb });
   } else if (action === 'confirm-clean') {
     const cacheRel = btn.dataset.path || '';
-    confirmCleanRel = '';
+    closeOverlay();
     const res = await callTool('app_clean_cache', { cacheRel });
     if (res) {
       if (res.caches) state.caches = res.caches;
@@ -2851,7 +4407,306 @@ root.addEventListener('click', async (ev) => {
       showToast(res.message || '清理完成');
     }
   }
+}
+
+root.addEventListener('click', (ev) => {
+  const ddTrig = (ev.target as HTMLElement).closest<HTMLElement>('[data-dd-trigger]');
+  if (ddTrig && ddTrig.dataset.ddTrigger && ddTrig.dataset.ddTrigger !== 'quick-nav') {
+    ev.stopPropagation();
+    const ddId = ddTrig.dataset.ddTrigger;
+    if (activeDropdown?.id === ddId) {
+      closeDropdown();
+    } else {
+      openFieldDropdown(ddId, ddTrig);
+    }
+    return;
+  }
+  const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (btn) void handleAction(btn);
 });
+
+overlayRoot.addEventListener('click', (ev) => {
+  const ddTrig = (ev.target as HTMLElement).closest<HTMLElement>('[data-dd-trigger]');
+  if (ddTrig && ddTrig.dataset.ddTrigger) {
+    ev.stopPropagation();
+    const ddId = ddTrig.dataset.ddTrigger;
+    if (activeDropdown?.id === ddId) {
+      closeDropdown();
+    } else {
+      openFieldDropdown(ddId, ddTrig);
+    }
+    return;
+  }
+  const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (btn) {
+    void handleAction(btn);
+    return;
+  }
+  const backdrop = overlayRoot.querySelector<HTMLElement>('.overlay-backdrop');
+  if (backdrop && ev.target === backdrop) {
+    closeOverlay();
+  }
+});
+
+toastRoot.addEventListener('click', (ev) => {
+  const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (btn) void handleAction(btn);
+});
+
+toastRoot.addEventListener('mouseenter', () => {
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+});
+
+toastRoot.addEventListener('mouseleave', () => {
+  if (toast && !toast.exiting && !toastTimer) {
+    scheduleToastAutoDismiss(1500);
+  }
+});
+
+dropdownRoot.addEventListener('click', (ev) => {
+  const itemEl = (ev.target as HTMLElement).closest<HTMLElement>('[data-dd-idx]');
+  if (!itemEl || !activeDropdown) return;
+  const idx = Number(itemEl.dataset.ddIdx);
+  const item = activeDropdown.items[idx];
+  const cb = activeDropdown.onSelect;
+  closeDropdown();
+  if (item) cb(item);
+});
+
+// Topbar Quick Nav hover bridge (120ms open, 300ms close delay)
+document.addEventListener('pointerover', (ev) => {
+  if (isCoarsePointer()) return;
+  const target = ev.target as HTMLElement | null;
+  if (!target) return;
+  const inWrap = !!target.closest('#nav-quick-wrap');
+  const inQuickMenu = !!target.closest('.dd-menu[data-dd-id="quick-nav"]');
+  if (inWrap || inQuickMenu) {
+    if (dropdownHoverCloseTimer) {
+      clearTimeout(dropdownHoverCloseTimer);
+      dropdownHoverCloseTimer = null;
+    }
+    if (inWrap && activeDropdown?.id !== 'quick-nav' && !dropdownHoverOpenTimer) {
+      const trig = document.querySelector<HTMLElement>('#nav-quick-wrap [data-dd-trigger="quick-nav"]');
+      if (trig) {
+        dropdownHoverOpenTimer = setTimeout(() => {
+          dropdownHoverOpenTimer = null;
+          if (trig.isConnected && activeDropdown?.id !== 'quick-nav') {
+            openQuickNavDropdown(trig, true);
+          }
+        }, 120);
+      }
+    }
+  }
+});
+
+document.addEventListener('pointerout', (ev) => {
+  if (isCoarsePointer()) return;
+  const target = ev.target as HTMLElement | null;
+  const related = ev.relatedTarget as HTMLElement | null;
+  if (!target) return;
+  const wasInZone = !!target.closest('#nav-quick-wrap') || !!target.closest('.dd-menu[data-dd-id="quick-nav"]');
+  if (!wasInZone) return;
+  const stillInZone = !!(related && (related.closest('#nav-quick-wrap') || related.closest('.dd-menu[data-dd-id="quick-nav"]')));
+  if (stillInZone) return;
+
+  if (dropdownHoverOpenTimer) {
+    clearTimeout(dropdownHoverOpenTimer);
+    dropdownHoverOpenTimer = null;
+  }
+  if (activeDropdown?.id === 'quick-nav' && activeDropdown.hoverMode) {
+    if (dropdownHoverCloseTimer) clearTimeout(dropdownHoverCloseTimer);
+    dropdownHoverCloseTimer = setTimeout(() => {
+      dropdownHoverCloseTimer = null;
+      if (activeDropdown?.id === 'quick-nav') {
+        closeDropdown();
+      }
+    }, 300);
+  }
+});
+
+document.addEventListener('pointerdown', (ev) => {
+  if (!activeDropdown) return;
+  const t = ev.target as HTMLElement | null;
+  if (t && (dropdownRoot.contains(t) || t.closest('[data-dd-trigger]'))) return;
+  closeDropdown();
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (activeDropdown) {
+    const selectable = activeDropdown.items
+      .map((it, idx) => (!it.divider && !it.sectionLabel ? idx : -1))
+      .filter((i) => i >= 0);
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeDropdown();
+      return;
+    }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      if (!selectable.length) return;
+      const curPos = selectable.indexOf(activeDropdown.focusedIdx);
+      const delta = ev.key === 'ArrowDown' ? 1 : -1;
+      const nextPos = curPos < 0 ? 0 : (curPos + delta + selectable.length) % selectable.length;
+      activeDropdown.focusedIdx = selectable[nextPos];
+      for (const el of dropdownRoot.querySelectorAll<HTMLElement>('[data-dd-idx]')) {
+        el.classList.toggle('focused', Number(el.dataset.ddIdx) === activeDropdown.focusedIdx);
+      }
+      dropdownRoot.querySelector<HTMLElement>('.dd-item.focused')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (ev.key === 'Enter' && activeDropdown.focusedIdx >= 0) {
+      ev.preventDefault();
+      const item = activeDropdown.items[activeDropdown.focusedIdx];
+      const cb = activeDropdown.onSelect;
+      closeDropdown();
+      if (item) cb(item);
+      return;
+    }
+  }
+  if (ev.key === 'Escape' && activeOverlay) {
+    ev.preventDefault();
+    closeOverlay();
+  }
+});
+
+// Cursor Spotlight (Scoped to Quick Bar & Featured Cards)
+let spotRaf = 0;
+let spotPendingGrid: HTMLElement | null = null;
+let spotX = 0;
+let spotY = 0;
+
+root.addEventListener('pointermove', (ev) => {
+  if (isCoarsePointer() || prefersReducedMotion()) return;
+  const grid = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-spotlight="1"]');
+  if (!grid) return;
+  spotPendingGrid = grid;
+  spotX = ev.clientX;
+  spotY = ev.clientY;
+  if (spotRaf) return;
+  spotRaf = requestAnimationFrame(() => {
+    spotRaf = 0;
+    const g = spotPendingGrid;
+    if (!g || !g.isConnected) return;
+    g.classList.add('spot-active');
+    for (const item of g.querySelectorAll<HTMLElement>('.f-tile, .gb-item')) {
+      const r = item.getBoundingClientRect();
+      const lx = spotX - r.left;
+      const ly = spotY - r.top;
+      item.style.setProperty('--mx', `${lx.toFixed(1)}px`);
+      item.style.setProperty('--my', `${ly.toFixed(1)}px`);
+      if (item.classList.contains('f-tile')) {
+        const cx = Math.max(r.left, Math.min(spotX, r.right));
+        const cy = Math.max(r.top, Math.min(spotY, r.bottom));
+        const dist = Math.hypot(spotX - cx, spotY - cy);
+        item.classList.toggle('spot-item-near', dist < 140);
+      }
+    }
+  });
+}, { passive: true });
+
+root.addEventListener('pointerout', (ev) => {
+  const grid = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-spotlight="1"]');
+  if (!grid) return;
+  const related = ev.relatedTarget as HTMLElement | null;
+  if (related && grid.contains(related)) return;
+  grid.classList.remove('spot-active');
+  for (const item of grid.querySelectorAll<HTMLElement>('.f-tile.spot-item-near')) {
+    item.classList.remove('spot-item-near');
+  }
+});
+
+// Bottom Sheet 1:1 Pointer Drag-to-Dismiss (<= 600px)
+let sheetDrag: {
+  panel: HTMLElement;
+  pointerId: number;
+  startY: number;
+  dy: number;
+  lastY: number;
+  lastT: number;
+  vy: number;
+} | null = null;
+
+overlayRoot.addEventListener('pointerdown', (ev) => {
+  if (window.innerWidth > 600) return;
+  const target = ev.target as HTMLElement | null;
+  if (!target || target.closest('button, a, input')) return;
+  const dragZone = target.closest('.sheet-handle, .drawer-head');
+  if (!dragZone) return;
+  const panel = overlayRoot.querySelector<HTMLElement>('.drawer-panel');
+  if (!panel) return;
+  try {
+    panel.setPointerCapture(ev.pointerId);
+  } catch {
+    // ignore if synthetic
+  }
+  panel.classList.add('dragging');
+  sheetDrag = {
+    panel,
+    pointerId: ev.pointerId,
+    startY: ev.clientY,
+    dy: 0,
+    lastY: ev.clientY,
+    lastT: performance.now(),
+    vy: 0,
+  };
+});
+
+overlayRoot.addEventListener('pointermove', (ev) => {
+  if (!sheetDrag || ev.pointerId !== sheetDrag.pointerId) return;
+  const rawDy = ev.clientY - sheetDrag.startY;
+  const dy = rawDy >= 0 ? rawDy : (rawDy * 80) / (80 + Math.abs(rawDy) * 2.5);
+  const now = performance.now();
+  const dt = Math.max(1, now - sheetDrag.lastT);
+  sheetDrag.vy = (ev.clientY - sheetDrag.lastY) / dt;
+  sheetDrag.lastY = ev.clientY;
+  sheetDrag.lastT = now;
+  sheetDrag.dy = dy;
+  sheetDrag.panel.style.transform = `translateY(${dy.toFixed(1)}px)`;
+});
+
+function finishSheetDrag(ev: PointerEvent) {
+  if (!sheetDrag || ev.pointerId !== sheetDrag.pointerId) return;
+  const { panel, dy, vy } = sheetDrag;
+  sheetDrag = null;
+  panel.classList.remove('dragging');
+  if (dy > 90 || vy > 0.6) {
+    panel.style.transform = '';
+    closeOverlay();
+  } else {
+    panel.style.transition = 'transform 220ms var(--ease)';
+    panel.style.transform = 'translateY(0)';
+    setTimeout(() => {
+      if (panel.isConnected) {
+        panel.style.transition = '';
+        panel.style.transform = '';
+      }
+    }, 230);
+  }
+}
+overlayRoot.addEventListener('pointerup', finishSheetDrag);
+overlayRoot.addEventListener('pointercancel', finishSheetDrag);
+
+// Back to Top Click + Micro-Magnetic Offset (<= 4px)
+if (backToTopBtn) {
+  backToTopBtn.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  });
+  backToTopBtn.addEventListener('pointermove', (ev) => {
+    if (isCoarsePointer() || prefersReducedMotion()) return;
+    const r = backToTopBtn.getBoundingClientRect();
+    const dx = Math.max(-4, Math.min(4, (ev.clientX - (r.left + r.width / 2)) * 0.25));
+    const dy = Math.max(-4, Math.min(4, (ev.clientY - (r.top + r.height / 2)) * 0.25));
+    backToTopBtn.style.setProperty('--mag-x', `${dx.toFixed(1)}px`);
+    backToTopBtn.style.setProperty('--mag-y', `${dy.toFixed(1)}px`);
+  });
+  backToTopBtn.addEventListener('pointerleave', () => {
+    backToTopBtn.style.setProperty('--mag-x', '0px');
+    backToTopBtn.style.setProperty('--mag-y', '0px');
+  });
+}
 
 // Register MCP App handlers BEFORE connect()
 app.ontoolinput = () => {

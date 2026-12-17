@@ -39,7 +39,30 @@ DEFAULT_PINNED_URLS = [
     "https://look.tongji.edu.cn",
 ]
 
-THIRD_PARTY_DOMAINS = ("yourtj.de", "f1justin.com", "xialing.icu")
+THIRD_PARTY_DOMAINS = ("yourtj.de", "f1justin.com", "xialing.icu", "lab.tongji.sh")
+
+OLD_GROUP_MAP = {
+    "教务与校内课": "校内课程",
+    "在线课程平台": "校外课程",
+    "考试与语言": "考试网站",
+    "校园服务": "校园服务",
+    "缴费与生活": "校园服务",
+    "升学与就业": "校园服务",
+    "学术资源": "学术资源",
+    "选课与规划": "第三方工具",
+    "个人收藏": "校园服务",
+    "统一认证与直连入口": "校园服务",
+}
+
+FALLBACK_CATEGORIES = [
+    {"id": "campus", "title": "校园服务", "note": "在浏览器中打开", "thirdParty": False},
+    {"id": "intra_course", "title": "校内课程", "note": "在浏览器中打开", "thirdParty": False},
+    {"id": "extra_course", "title": "校外课程", "note": "校外平台，账号多为学校统一导入", "thirdParty": False},
+    {"id": "exam", "title": "考试网站", "note": "报名与成绩查询入口", "thirdParty": False},
+    {"id": "competition", "title": "赛事网站", "note": "在浏览器中打开", "thirdParty": False},
+    {"id": "academic", "title": "学术资源", "note": "在浏览器中打开", "thirdParty": False},
+    {"id": "third_party", "title": "第三方工具", "note": "第三方站点，请勿在此输入统一认证密码", "thirdParty": True},
+]
 
 INTRANET_HOSTS = {
     "goudian.tongji.edu.cn",
@@ -167,6 +190,38 @@ def _is_intranet_url(url: str) -> bool:
 
 # ---------- Links & Unified Bookmarks ----------
 
+def _default_categories_from_baseline() -> list[dict[str, Any]]:
+    baseline = _read_json(LINKS_BASELINE_FILE, {})
+    cats: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    for cat in baseline.get("categories") or []:
+        title = (cat.get("title") or "").strip()
+        if not title or title in seen_titles:
+            continue
+        seen_titles.add(title)
+        cats.append({
+            "id": (cat.get("id") or f"cat_{uuid.uuid4().hex[:8]}").strip(),
+            "title": title,
+            "note": (cat.get("note") or "").strip(),
+            "thirdParty": bool(cat.get("thirdParty")),
+        })
+    return cats or [dict(c) for c in FALLBACK_CATEGORIES]
+
+
+def _baseline_url_group_map() -> dict[str, str]:
+    baseline = _read_json(LINKS_BASELINE_FILE, {})
+    url_map: dict[str, str] = {}
+    for cat in baseline.get("categories") or []:
+        ctitle = (cat.get("title") or "").strip()
+        if not ctitle:
+            continue
+        for it in cat.get("items") or []:
+            u = (it.get("url") or "").strip()
+            if u:
+                url_map[u] = ctitle
+    return url_map
+
+
 def _build_initial_links_from_baseline() -> list[dict[str, Any]]:
     baseline = _read_json(LINKS_BASELINE_FILE, {})
     items: list[dict[str, Any]] = []
@@ -205,79 +260,170 @@ def _build_initial_links_from_baseline() -> list[dict[str, Any]]:
             "openUrl": "https://1.tongji.edu.cn" if is_template else url,
             "isTemplate": is_template,
             "keywords": "统一认证 登录 直连 oauth webpac 一卡通 智慧树",
-            "group": "统一认证与直连入口",
+            "group": "校园服务",
             "thirdParty": _is_third_party_url(url),
             "intranet": _is_intranet_url(url),
         })
     return items
 
 
+def _normalize_categories(raw_cats: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    if isinstance(raw_cats, list):
+        for c in raw_cats:
+            if not isinstance(c, dict):
+                continue
+            title = (c.get("title") or "").strip()
+            if not title or title in seen:
+                continue
+            seen.add(title)
+            out.append({
+                "id": (c.get("id") or f"cat_{uuid.uuid4().hex[:8]}").strip(),
+                "title": title,
+                "note": (c.get("note") or "").strip(),
+                "thirdParty": bool(c.get("thirdParty")),
+            })
+    return out
+
+
+def _ensure_category_in_doc(bm: dict[str, Any], title: str) -> None:
+    title = title.strip()
+    if not title:
+        return
+    cats = bm.setdefault("categories", [])
+    if any((c.get("title") or "").strip() == title for c in cats):
+        return
+    cats.append({
+        "id": f"cat_{uuid.uuid4().hex[:8]}",
+        "title": title,
+        "note": "",
+        "thirdParty": False,
+    })
+
+
 def _load_bookmarks_doc() -> dict[str, Any]:
     doc = _read_json(BOOKMARKS_FILE, None)
-    if isinstance(doc, dict) and isinstance(doc.get("links"), list):
+    if isinstance(doc, dict) and doc.get("version") == 3 and isinstance(doc.get("links"), list):
+        cats = _normalize_categories(doc.get("categories")) or _default_categories_from_baseline()
         return {
-            "version": 2,
+            "version": 3,
+            "categories": cats,
             "pinnedUrls": list(doc.get("pinnedUrls") or []),
             "links": list(doc.get("links") or []),
         }
 
-    # Migrate v1 (hiddenUrls + customLinks) or initialize from baseline into a single equal list
+    default_cats = _default_categories_from_baseline()
+    default_titles = {c["title"] for c in default_cats}
+    url_group_map = _baseline_url_group_map()
+
+    if isinstance(doc, dict) and isinstance(doc.get("links"), list):
+        # Migrate v2 -> v3 preserving all user links, pinned URLs, and custom groups
+        pinned_urls = list(doc.get("pinnedUrls") or DEFAULT_PINNED_URLS)
+        cats = [dict(c) for c in default_cats]
+        cat_titles = set(default_titles)
+        migrated_links: list[dict[str, Any]] = []
+        for raw in doc.get("links") or []:
+            if not isinstance(raw, dict):
+                continue
+            url = (raw.get("url") or "").strip()
+            if not url:
+                continue
+            old_grp = (raw.get("group") or "").strip()
+            if url in url_group_map:
+                new_grp = url_group_map[url]
+            elif old_grp in default_titles:
+                new_grp = old_grp
+            elif old_grp in OLD_GROUP_MAP:
+                new_grp = OLD_GROUP_MAP[old_grp]
+            elif old_grp:
+                new_grp = old_grp
+            else:
+                new_grp = default_cats[0]["title"]
+            if new_grp not in cat_titles:
+                cats.append({"id": f"cat_{uuid.uuid4().hex[:8]}", "title": new_grp, "note": "", "thirdParty": False})
+                cat_titles.add(new_grp)
+            migrated_links.append({
+                **raw,
+                "url": url,
+                "group": new_grp,
+                "thirdParty": bool(raw.get("thirdParty")) or _is_third_party_url(url) or (new_grp == "第三方工具"),
+                "intranet": bool(raw.get("intranet")) or _is_intranet_url(url),
+            })
+        new_doc = {"version": 3, "categories": cats, "pinnedUrls": pinned_urls, "links": migrated_links}
+        _atomic_write_json(BOOKMARKS_FILE, new_doc)
+        return new_doc
+
+    # Migrate v1 (hiddenUrls + customLinks) or initialize from baseline
     base_links = _build_initial_links_from_baseline()
+    cats = [dict(c) for c in default_cats]
+    cat_titles = set(default_titles)
     if isinstance(doc, dict):
         hidden_set = set(doc.get("hiddenUrls") or [])
         pinned_urls = list(doc.get("pinnedUrls") or DEFAULT_PINNED_URLS)
-        custom_links = [
-            {
+        custom_links = []
+        for x in (doc.get("customLinks") or []):
+            u = (x.get("url") or "").strip()
+            if not u:
+                continue
+            old_grp = (x.get("group") or "").strip()
+            new_grp = url_group_map.get(u) or OLD_GROUP_MAP.get(old_grp, old_grp or default_cats[0]["title"])
+            if new_grp not in cat_titles:
+                cats.append({"id": f"cat_{uuid.uuid4().hex[:8]}", "title": new_grp, "note": "", "thirdParty": False})
+                cat_titles.add(new_grp)
+            custom_links.append({
                 "id": x.get("id") or f"lk_{uuid.uuid4().hex[:10]}",
                 "name": x.get("name") or "",
                 "description": x.get("description") or "个人常用网址",
-                "url": (x.get("url") or "").strip(),
+                "url": u,
                 "keywords": x.get("keywords") or "",
-                "group": (x.get("group") or "个人收藏").strip() or "个人收藏",
-                "thirdParty": bool(x.get("thirdParty")) or _is_third_party_url(x.get("url") or ""),
-                "intranet": bool(x.get("intranet")) or _is_intranet_url(x.get("url") or ""),
-            }
-            for x in (doc.get("customLinks") or [])
-            if (x.get("url") or "").strip()
-        ]
+                "group": new_grp,
+                "thirdParty": bool(x.get("thirdParty")) or _is_third_party_url(u),
+                "intranet": bool(x.get("intranet")) or _is_intranet_url(u),
+            })
         merged = custom_links + [x for x in base_links if x["url"] not in hidden_set]
     else:
         pinned_urls = list(DEFAULT_PINNED_URLS)
         merged = base_links
 
-    new_doc = {"version": 2, "pinnedUrls": pinned_urls, "links": merged}
+    new_doc = {"version": 3, "categories": cats, "pinnedUrls": pinned_urls, "links": merged}
     _atomic_write_json(BOOKMARKS_FILE, new_doc)
     return new_doc
 
 
 def get_links_view() -> dict[str, Any]:
-    """Return unified, equal-status bookmarks grouped by category."""
+    """Return unified, equal-status bookmarks grouped by user-editable categories."""
     baseline = _read_json(LINKS_BASELINE_FILE, {})
     bm = _load_bookmarks_doc()
     pinned_set = set(bm["pinnedUrls"])
 
-    cat_notes: dict[str, tuple[str, str, bool]] = {
-        "个人收藏": ("custom", "常用学习与日常网址", False),
-    }
-    group_order: list[str] = ["个人收藏"]
-    for cat in baseline.get("categories") or []:
-        ctitle = cat.get("title") or ""
-        if ctitle and ctitle not in cat_notes:
-            cat_notes[ctitle] = (cat.get("id") or ctitle, cat.get("note") or "", bool(cat.get("thirdParty")))
-            group_order.append(ctitle)
-    cat_notes["统一认证与直连入口"] = ("extra-direct", "统一认证总入口、OAuth 跳转及各子系统直达页", False)
-    group_order.append("统一认证与直连入口")
+    cat_meta: dict[str, dict[str, Any]] = {}
+    group_order: list[str] = []
+    for c in bm["categories"]:
+        ctitle = (c.get("title") or "").strip()
+        if not ctitle or ctitle in cat_meta:
+            continue
+        cat_meta[ctitle] = {
+            "id": c.get("id") or f"cat_{ctitle}",
+            "title": ctitle,
+            "note": c.get("note") or "",
+            "thirdParty": bool(c.get("thirdParty")),
+        }
+        group_order.append(ctitle)
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     all_by_url: dict[str, dict[str, Any]] = {}
+    default_grp = group_order[0] if group_order else "校园服务"
 
     for raw in bm["links"]:
         url = (raw.get("url") or "").strip()
         if not url:
             continue
-        grp = (raw.get("group") or "个人收藏").strip() or "个人收藏"
-        if grp not in group_order:
+        grp = (raw.get("group") or default_grp).strip() or default_grp
+        if grp not in cat_meta:
+            cat_meta[grp] = {"id": f"cat_{grp}", "title": grp, "note": "", "thirdParty": False}
             group_order.append(grp)
+        meta = cat_meta[grp]
         entry = {
             "id": raw.get("id") or f"lk_{url}",
             "name": raw.get("name") or "",
@@ -287,7 +433,7 @@ def get_links_view() -> dict[str, Any]:
             "isTemplate": bool(raw.get("isTemplate")),
             "keywords": raw.get("keywords") or "",
             "pinned": url in pinned_set,
-            "thirdParty": bool(raw.get("thirdParty")) or _is_third_party_url(url),
+            "thirdParty": bool(raw.get("thirdParty")) or bool(meta.get("thirdParty")) or _is_third_party_url(url),
             "intranet": bool(raw.get("intranet")) or _is_intranet_url(url),
             "groupTitle": grp,
         }
@@ -295,18 +441,25 @@ def get_links_view() -> dict[str, Any]:
         all_by_url[url] = entry
 
     categories_out: list[dict[str, Any]] = []
+    all_categories_out: list[dict[str, Any]] = []
     for grp in group_order:
-        items = grouped.get(grp)
-        if not items:
-            continue
-        cid, note, third_party = cat_notes.get(grp, (f"grp-{grp}", "", False))
-        categories_out.append({
-            "id": cid,
+        items = grouped.get(grp) or []
+        meta = cat_meta[grp]
+        all_categories_out.append({
+            "id": meta["id"],
             "title": grp,
-            "note": note,
-            "thirdParty": third_party,
-            "items": items,
+            "note": meta["note"],
+            "thirdParty": meta["thirdParty"],
+            "count": len(items),
         })
+        if items or meta["id"].startswith("cat_"):
+            categories_out.append({
+                "id": meta["id"],
+                "title": grp,
+                "note": meta["note"],
+                "thirdParty": meta["thirdParty"],
+                "items": items,
+            })
 
     pinned_items = [all_by_url[u] for u in bm["pinnedUrls"] if u in all_by_url]
 
@@ -315,10 +468,11 @@ def get_links_view() -> dict[str, Any]:
         "totalCount": len(all_by_url),
         "pinned": pinned_items,
         "categories": categories_out,
+        "allCategories": all_categories_out,
     }
 
 
-def add_bookmark(name: str, url: str, description: str = "", group: str = "个人收藏", pin: bool = True) -> dict[str, Any]:
+def add_bookmark(name: str, url: str, description: str = "", group: str = "", pin: bool = True) -> dict[str, Any]:
     name = name.strip()
     url = url.strip()
     if not name:
@@ -328,19 +482,153 @@ def add_bookmark(name: str, url: str, description: str = "", group: str = "个�
     bm = _load_bookmarks_doc()
     if any((x.get("url") or "").strip() == url for x in bm["links"]):
         raise ValueError("该网址已存在")
+    default_grp = bm["categories"][0]["title"] if bm.get("categories") else "校园服务"
+    target_grp = group.strip() or default_grp
+    _ensure_category_in_doc(bm, target_grp)
     item = {
         "id": f"lk_{uuid.uuid4().hex[:10]}",
         "name": name,
         "url": url,
         "description": description.strip() or "常用网址",
-        "group": group.strip() or "个人收藏",
-        "thirdParty": _is_third_party_url(url),
+        "group": target_grp,
+        "thirdParty": _is_third_party_url(url) or target_grp == "第三方工具",
         "intranet": _is_intranet_url(url),
         "createdAt": dt.datetime.now().isoformat(timespec="seconds"),
     }
     bm["links"].insert(0, item)
     if pin and url not in bm["pinnedUrls"]:
         bm["pinnedUrls"].insert(0, url)
+    _atomic_write_json(BOOKMARKS_FILE, bm)
+    return get_links_view()
+
+
+def update_bookmark(
+    item_id: str,
+    url: str,
+    name: str,
+    new_url: str,
+    description: str = "",
+    group: str = "",
+    pin: bool | None = None,
+) -> dict[str, Any]:
+    name = name.strip()
+    new_url = new_url.strip()
+    old_url = url.strip()
+    if not name:
+        raise ValueError("网址名称不能为空")
+    if not re.match(r"^https?://", new_url, re.I):
+        raise ValueError("网址需以 http:// 或 https:// 开头")
+
+    bm = _load_bookmarks_doc()
+    target_idx = -1
+    for idx, x in enumerate(bm["links"]):
+        if (item_id and x.get("id") == item_id) or (old_url and (x.get("url") or "").strip() == old_url):
+            target_idx = idx
+            break
+    if target_idx < 0:
+        raise ValueError("未找到要修改的网址")
+
+    for idx, x in enumerate(bm["links"]):
+        if idx != target_idx and (x.get("url") or "").strip() == new_url:
+            raise ValueError("目标链接已存在于其他条目中")
+
+    entry = bm["links"][target_idx]
+    prev_url = (entry.get("url") or "").strip()
+    default_grp = bm["categories"][0]["title"] if bm.get("categories") else "校园服务"
+    target_grp = group.strip() or (entry.get("group") or default_grp)
+    _ensure_category_in_doc(bm, target_grp)
+
+    entry["name"] = name
+    entry["url"] = new_url
+    if not entry.get("isTemplate"):
+        entry["openUrl"] = new_url
+    entry["description"] = description.strip()
+    entry["group"] = target_grp
+    entry["thirdParty"] = _is_third_party_url(new_url) or target_grp == "第三方工具"
+    entry["intranet"] = _is_intranet_url(new_url)
+
+    pinned = list(bm.get("pinnedUrls") or [])
+    if prev_url != new_url and prev_url in pinned:
+        pinned = [new_url if u == prev_url else u for u in pinned]
+    if pin is True and new_url not in pinned:
+        pinned.insert(0, new_url)
+    elif pin is False:
+        pinned = [u for u in pinned if u != new_url]
+    bm["pinnedUrls"] = list(dict.fromkeys(pinned))
+
+    _atomic_write_json(BOOKMARKS_FILE, bm)
+    return get_links_view()
+
+
+def manage_link_categories(
+    action: str,
+    title: str = "",
+    new_title: str = "",
+    category_id: str = "",
+    target_group: str = "",
+    direction: str = "",
+) -> dict[str, Any]:
+    bm = _load_bookmarks_doc()
+    cats: list[dict[str, Any]] = bm.setdefault("categories", [])
+    act = (action or "").strip().lower()
+    title = title.strip()
+    new_title = new_title.strip()
+
+    def _find_idx() -> int:
+        for i, c in enumerate(cats):
+            if (category_id and c.get("id") == category_id) or (title and (c.get("title") or "").strip() == title):
+                return i
+        return -1
+
+    if act == "add":
+        if not title:
+            raise ValueError("分类名称不能为空")
+        if any((c.get("title") or "").strip() == title for c in cats):
+            raise ValueError(f"分类「{title}」已存在")
+        cats.append({
+            "id": f"cat_{uuid.uuid4().hex[:8]}",
+            "title": title,
+            "note": "",
+            "thirdParty": False,
+        })
+    elif act == "rename":
+        idx = _find_idx()
+        if idx < 0:
+            raise ValueError("未找到要重命名的分类")
+        if not new_title:
+            raise ValueError("新分类名称不能为空")
+        if any(i != idx and (c.get("title") or "").strip() == new_title for i, c in enumerate(cats)):
+            raise ValueError(f"分类「{new_title}」已存在")
+        old_title = (cats[idx].get("title") or "").strip()
+        cats[idx]["title"] = new_title
+        for x in bm["links"]:
+            if (x.get("group") or "").strip() == old_title:
+                x["group"] = new_title
+    elif act == "delete":
+        if len(cats) <= 1:
+            raise ValueError("至少需要保留 1 个分类")
+        idx = _find_idx()
+        if idx < 0:
+            raise ValueError("未找到要删除的分类")
+        removed_title = (cats[idx].get("title") or "").strip()
+        cats.pop(idx)
+        fallback_grp = target_group.strip()
+        if not fallback_grp or fallback_grp == removed_title or not any((c.get("title") or "").strip() == fallback_grp for c in cats):
+            fallback_grp = (cats[0].get("title") or "").strip()
+        for x in bm["links"]:
+            if (x.get("group") or "").strip() == removed_title:
+                x["group"] = fallback_grp
+    elif act == "move":
+        idx = _find_idx()
+        if idx < 0:
+            raise ValueError("未找到要调整顺序的分类")
+        delta = -1 if direction == "up" else 1
+        swap_idx = idx + delta
+        if 0 <= swap_idx < len(cats):
+            cats[idx], cats[swap_idx] = cats[swap_idx], cats[idx]
+    else:
+        raise ValueError(f"不支持的分类操作：{action}")
+
     _atomic_write_json(BOOKMARKS_FILE, bm)
     return get_links_view()
 
@@ -435,22 +723,26 @@ def load_campus_state(local_units: list[dict[str, Any]]) -> dict[str, Any]:
         today_lessons.append(les)
     today_lessons.sort(key=lambda x: (x.get("startUnit") or 99, x.get("endUnit") or 99))
 
-    # Decorate Canvas courses & upcoming DDLs with linked local 10 课程 Courses directories
+    # Decorate Canvas courses & upcoming DDLs with linked local 10 课程 Courses directories (1-to-many)
     course_map = _match_courses_to_units(cache.get("courses") or [], local_units)
     courses_enriched = []
     for c in cache.get("courses") or []:
         cid = str(c.get("id") or "")
+        linked_list = course_map.get(cid) or []
         courses_enriched.append({
             **c,
-            "linkedUnit": course_map.get(cid, ""),
+            "linkedUnits": linked_list,
+            "linkedUnit": linked_list[0] if linked_list else "",
         })
 
     upcoming_enriched = []
     for a in cache.get("upcoming") or []:
         cid = str(a.get("courseId") or "")
+        linked_list = course_map.get(cid) or []
         upcoming_enriched.append({
             **a,
-            "linkedUnit": course_map.get(cid, ""),
+            "linkedUnits": linked_list,
+            "linkedUnit": linked_list[0] if linked_list else "",
         })
 
     return {
@@ -486,31 +778,93 @@ def _sanitize_folder_name(raw: str) -> str:
     return cleaned[:80] or "未命名课程"
 
 
-def _match_courses_to_units(courses: list[dict[str, Any]], local_units: list[dict[str, Any]]) -> dict[str, str]:
+def _normalize_course_link_list(raw: Any) -> list[str]:
+    items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        s = str(item or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def _match_courses_to_units(courses: list[dict[str, Any]], local_units: list[dict[str, Any]]) -> dict[str, list[str]]:
     saved = _read_json(COURSE_LINKS_FILE, {})
     if not isinstance(saved, dict):
         saved = {}
     course_units = [u for u in local_units if u.get("group") == "10 课程 Courses"]
     unit_ids = {u["id"] for u in course_units}
 
-    out: dict[str, str] = {}
+    out: dict[str, list[str]] = {}
     for c in courses:
         cid = str(c.get("id") or "")
         if not cid:
             continue
-        if cid in saved and saved[cid] in unit_ids:
-            out[cid] = saved[cid]
-            continue
+        if cid in saved:
+            saved_list = [u for u in _normalize_course_link_list(saved[cid]) if u in unit_ids]
+            if saved_list:
+                out[cid] = saved_list
+                continue
         cname = str(c.get("name") or "").strip()
         short = _normalize_course_name(cname).lower()
+        parts = [p.strip() for p in re.split(r"[与和及&/、,，\+\s]+", short) if len(p.strip()) >= 2]
+        matched: list[str] = []
         for u in course_units:
             uname = str(u.get("name") or "").strip().lower()
             if not uname:
                 continue
-            if uname == cname.lower() or (len(short) >= 2 and (short in uname or uname in short)):
-                out[cid] = u["id"]
-                break
+            if (
+                uname == cname.lower()
+                or (len(short) >= 2 and (short in uname or uname in short))
+                or any(uname == p or (p in uname or uname in p) for p in parts)
+            ):
+                if u["id"] not in matched:
+                    matched.append(u["id"])
+        if matched:
+            out[cid] = matched
     return out
+
+
+def set_canvas_course_links(
+    docs_root: pathlib.Path,
+    course_id: int | str,
+    target_unit_rels: list[str],
+    create_missing: bool = False,
+) -> list[str]:
+    """Persist 1-to-many local folder associations for a Canvas course."""
+    cid_str = str(course_id).strip()
+    if not cid_str.isdigit():
+        raise ValueError(f"非法的 Canvas 课程 ID: {course_id}")
+
+    docs_resolved = docs_root.resolve()
+    valid_rels: list[str] = []
+    seen: set[str] = set()
+    for rel in _normalize_course_link_list(target_unit_rels):
+        unit_dir = (docs_resolved / rel).resolve()
+        if not str(unit_dir).startswith(str(docs_resolved) + os.sep):
+            raise ValueError(f"目标路径超出 Documents 目录：{rel}")
+        if not unit_dir.is_dir():
+            if create_missing:
+                for sub in ("01 资料 Sources", "02 工作区 Workspace", "03 成品 Deliverables"):
+                    (unit_dir / sub).mkdir(parents=True, exist_ok=True)
+            else:
+                continue
+        rel_norm = str(unit_dir.relative_to(docs_resolved))
+        if rel_norm not in seen:
+            seen.add(rel_norm)
+            valid_rels.append(rel_norm)
+
+    saved_map = _read_json(COURSE_LINKS_FILE, {})
+    if not isinstance(saved_map, dict):
+        saved_map = {}
+    if valid_rels:
+        saved_map[cid_str] = valid_rels
+    else:
+        saved_map.pop(cid_str, None)
+    _atomic_write_json(COURSE_LINKS_FILE, saved_map)
+    return valid_rels
 
 
 def refresh_fast_campus_data() -> dict[str, Any]:
@@ -799,51 +1153,72 @@ def sync_canvas_course_to_docs(
     course_id: int | str,
     course_name: str = "",
     target_unit_rel: str = "",
+    target_unit_rels: list[str] | None = None,
     download_files: bool = True,
 ) -> dict[str, Any]:
-    """Incrementally sync a Canvas course into ~/Documents/10 课程 Courses/<课程> without overwriting any existing file."""
+    """Incrementally sync a Canvas course into one or more ~/Documents/10 课程 Courses/<课程> directories without overwriting any existing file."""
     cid_str = str(course_id).strip()
     if not cid_str.isdigit():
         raise ValueError(f"非法的 Canvas 课程 ID: {course_id}")
 
-    # Resolve or create target course directory under 10 课程 Courses
-    courses_root = (docs_root / "10 课程 Courses").resolve()
+    docs_resolved = docs_root.resolve()
+    courses_root = (docs_resolved / "10 课程 Courses").resolve()
     courses_root.mkdir(parents=True, exist_ok=True)
 
     saved_map = _read_json(COURSE_LINKS_FILE, {})
     if not isinstance(saved_map, dict):
         saved_map = {}
 
-    if target_unit_rel.strip():
-        unit_dir = (docs_root / target_unit_rel.strip()).resolve()
-        if not str(unit_dir).startswith(str(docs_root) + os.sep):
-            raise ValueError("目标路径超出 Documents 目录")
-    elif cid_str in saved_map and (docs_root / saved_map[cid_str]).is_dir():
-        unit_dir = (docs_root / saved_map[cid_str]).resolve()
-    else:
+    requested_rels = _normalize_course_link_list(target_unit_rels or [])
+    if not requested_rels and target_unit_rel.strip():
+        requested_rels = [target_unit_rel.strip()]
+    if not requested_rels and cid_str in saved_map:
+        requested_rels = [
+            rel for rel in _normalize_course_link_list(saved_map[cid_str])
+            if (docs_resolved / rel).is_dir()
+        ]
+
+    resolved_dirs: list[pathlib.Path] = []
+    seen_dirs: set[pathlib.Path] = set()
+    for rel in requested_rels:
+        unit_dir = (docs_resolved / rel).resolve()
+        if not str(unit_dir).startswith(str(docs_resolved) + os.sep):
+            raise ValueError(f"目标路径超出 Documents 目录：{rel}")
+        if unit_dir not in seen_dirs:
+            seen_dirs.add(unit_dir)
+            resolved_dirs.append(unit_dir)
+
+    if not resolved_dirs:
         folder_name = _sanitize_folder_name(_normalize_course_name(course_name) or course_name or f"Canvas_{cid_str}")
-        unit_dir = courses_root / folder_name
+        resolved_dirs = [courses_root / folder_name]
 
-    created_dir = not unit_dir.exists()
-    for sub in ("01 资料 Sources", "02 工作区 Workspace", "03 成品 Deliverables"):
-        (unit_dir / sub).mkdir(parents=True, exist_ok=True)
+    created_dirs: list[str] = []
+    rel_units: list[str] = []
+    today = dt.date.today().isoformat()
 
-    readme_path = unit_dir / "README.md"
-    if not readme_path.exists():
-        today = dt.date.today().isoformat()
-        readme_path.write_text(
-            f"# {unit_dir.name}\n\n"
-            f"- 创建日期：{today}\n"
-            f"- 关联 Canvas 课程：{course_name or unit_dir.name} (`ID: {cid_str}`)\n"
-            f"- 目录结构：`01 资料 Sources` / `02 工作区 Workspace` / `03 成品 Deliverables`\n",
-            encoding="utf-8",
-        )
+    for unit_dir in resolved_dirs:
+        created_dir = not unit_dir.exists()
+        for sub in ("01 资料 Sources", "02 工作区 Workspace", "03 成品 Deliverables"):
+            (unit_dir / sub).mkdir(parents=True, exist_ok=True)
 
-    rel_unit = str(unit_dir.relative_to(docs_root))
-    saved_map[cid_str] = rel_unit
+        readme_path = unit_dir / "README.md"
+        if not readme_path.exists():
+            readme_path.write_text(
+                f"# {unit_dir.name}\n\n"
+                f"- 创建日期：{today}\n"
+                f"- 关联 Canvas 课程：{course_name or unit_dir.name} (`ID: {cid_str}`)\n"
+                f"- 目录结构：`01 资料 Sources` / `02 工作区 Workspace` / `03 成品 Deliverables`\n",
+                encoding="utf-8",
+            )
+        rel_u = str(unit_dir.relative_to(docs_resolved))
+        rel_units.append(rel_u)
+        if created_dir:
+            created_dirs.append(rel_u)
+
+    saved_map[cid_str] = rel_units
     _atomic_write_json(COURSE_LINKS_FILE, saved_map)
 
-    # 1. Fetch assignments and write ONLY new assignment cards (never overwrite existing notes)
+    # 1. Fetch assignments once and write ONLY new assignment cards into each target directory
     asg_res = run_engine(["canvas", "assignments", "--course", cid_str], timeout=35)
     new_assignments = 0
     skipped_assignments = 0
@@ -852,58 +1227,66 @@ def sync_canvas_course_to_docs(
         assignments = (asg_res.get("data") or {}).get("assignments") or []
         total_assignments = len(assignments)
         if assignments:
-            asg_dir = unit_dir / "02 工作区 Workspace" / "Canvas作业说明"
-            asg_dir.mkdir(parents=True, exist_ok=True)
-            for a in assignments:
-                title = _sanitize_folder_name(a.get("title") or f"作业_{a.get('id')}")
-                card_file = asg_dir / f"{title}.md"
-                if card_file.exists():
-                    skipped_assignments += 1
-                    continue
-                due_str = _format_shanghai_due(a.get("dueAt"))
-                status_str = "已提交" if a.get("submitted") else "未提交"
-                pts = a.get("points")
-                desc = (a.get("description") or "").strip() or "（Canvas 未附文字说明，请点击下方原链接查看附件或详情）"
-                card_file.write_text(
-                    f"# {a.get('title') or title}\n\n"
-                    f"- **所属课程**：{course_name or unit_dir.name}\n"
-                    f"- **截止时间**：{due_str}\n"
-                    f"- **当前状态**：{status_str}" + (f"（满分 {pts}）" if pts is not None else "") + "\n"
-                    f"- **Canvas 链接**：{a.get('htmlUrl') or f'https://canvas.tongji.edu.cn/courses/{cid_str}/assignments'}\n\n"
-                    f"## 作业要求摘要\n\n{desc}\n",
-                    encoding="utf-8",
-                )
-                new_assignments += 1
+            for unit_dir in resolved_dirs:
+                asg_dir = unit_dir / "02 工作区 Workspace" / "Canvas作业说明"
+                asg_dir.mkdir(parents=True, exist_ok=True)
+                for a in assignments:
+                    title = _sanitize_folder_name(a.get("title") or f"作业_{a.get('id')}")
+                    card_file = asg_dir / f"{title}.md"
+                    if card_file.exists():
+                        skipped_assignments += 1
+                        continue
+                    due_str = _format_shanghai_due(a.get("dueAt"))
+                    status_str = "已提交" if a.get("submitted") else "未提交"
+                    pts = a.get("points")
+                    desc = (a.get("description") or "").strip() or "（Canvas 未附文字说明，请点击下方原链接查看附件或详情）"
+                    card_file.write_text(
+                        f"# {a.get('title') or title}\n\n"
+                        f"- **所属课程**：{course_name or unit_dir.name}\n"
+                        f"- **截止时间**：{due_str}\n"
+                        f"- **当前状态**：{status_str}" + (f"（满分 {pts}）" if pts is not None else "") + "\n"
+                        f"- **Canvas 链接**：{a.get('htmlUrl') or f'https://canvas.tongji.edu.cn/courses/{cid_str}/assignments'}\n\n"
+                        f"## 作业要求摘要\n\n{desc}\n",
+                        encoding="utf-8",
+                    )
+                    new_assignments += 1
 
-    # 2. Optionally sync newly uploaded courseware files into 01 资料 Sources/Canvas课件 (never overwrite)
-    file_sync_summary = None
+    # 2. Optionally sync newly uploaded courseware files into each target's 01 资料 Sources/Canvas课件
+    file_sync_summaries: list[dict[str, Any]] = []
     if download_files:
-        cw_dir = unit_dir / "01 资料 Sources" / "Canvas课件"
-        f_res = run_engine(["canvas", "sync-files", "--course", cid_str, "--dest", str(cw_dir), "--max-mb", "45"], timeout=120)
-        if f_res.get("ok"):
-            file_sync_summary = f_res.get("data")
-        else:
-            file_sync_summary = {"error": (f_res.get("error") or {}).get("message", "课件同步失败")}
+        for unit_dir in resolved_dirs:
+            cw_dir = unit_dir / "01 资料 Sources" / "Canvas课件"
+            f_res = run_engine(["canvas", "sync-files", "--course", cid_str, "--dest", str(cw_dir), "--max-mb", "45"], timeout=120)
+            if f_res.get("ok"):
+                file_sync_summaries.append({"unitRel": str(unit_dir.relative_to(docs_resolved)), **(f_res.get("data") or {})})
+            else:
+                file_sync_summaries.append({
+                    "unitRel": str(unit_dir.relative_to(docs_resolved)),
+                    "error": (f_res.get("error") or {}).get("message", "课件同步失败"),
+                })
 
-    parts = [f"已同步至 {rel_unit}"]
-    if created_dir:
-        parts.append("新建三层课程目录")
+    parts = [f"已同步至 {'、'.join(rel_units)}"]
+    if created_dirs:
+        parts.append(f"新建 {len(created_dirs)} 个三层课程目录")
     if total_assignments > 0:
         parts.append(f"新增 {new_assignments} 份作业说明" + (f"（保留已有 {skipped_assignments} 份不覆盖）" if skipped_assignments else ""))
-    if isinstance(file_sync_summary, dict):
-        if "downloadedCount" in file_sync_summary:
-            dl = file_sync_summary["downloadedCount"]
-            sk = file_sync_summary.get("skippedExistingCount", 0)
-            parts.append(f"新下载 {dl} 份课件" + (f"（跳过本地已有 {sk} 份）" if sk else ""))
-        elif file_sync_summary.get("error"):
-            parts.append(f"课件提示：{file_sync_summary['error']}")
+    if file_sync_summaries:
+        dl_total = sum(int(s.get("downloadedCount") or 0) for s in file_sync_summaries if "downloadedCount" in s)
+        sk_total = sum(int(s.get("skippedExistingCount") or 0) for s in file_sync_summaries if "downloadedCount" in s)
+        errs = [s["error"] for s in file_sync_summaries if s.get("error")]
+        if any("downloadedCount" in s for s in file_sync_summaries):
+            parts.append(f"新下载 {dl_total} 份课件" + (f"（跳过本地已有 {sk_total} 份）" if sk_total else ""))
+        if errs:
+            parts.append(f"课件提示：{errs[0]}")
 
     return {
-        "unitRel": rel_unit,
-        "createdDir": created_dir,
+        "unitRel": rel_units[0],
+        "unitRels": rel_units,
+        "createdDir": len(created_dirs) > 0,
+        "createdDirs": created_dirs,
         "totalAssignments": total_assignments,
         "newAssignments": new_assignments,
         "skippedAssignments": skipped_assignments,
-        "filesSync": file_sync_summary,
+        "filesSync": file_sync_summaries[0] if len(file_sync_summaries) == 1 else file_sync_summaries,
         "message": " · ".join(parts),
     }

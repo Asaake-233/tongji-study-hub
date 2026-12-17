@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import traceback
+import uuid
 from typing import Any
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -71,6 +72,37 @@ WEB_URLS = {
     "aistudio": "https://aistudio.google.com/",
 }
 VALID_TABS = ("today", "campus", "files", "workflows", "maintenance")
+CUSTOM_PROMPTS_FILE = tj.DATA_DIR / "custom_prompts.json"
+
+DEFAULT_NB_PROMPTS = [
+    {
+        "id": "nb-audio",
+        "title": "音频概览自定义聚焦（Audio Overview）",
+        "text": "请聚焦本笔记本中“最新复习讲义”和对应教材章节，用中文做 10 分钟考前串讲：1) 先串联核心概念因果关系，不照念定义；2) 重点对比最易混淆的 3 组概念/公式；3) 结合真题或作业，点出 2 个最高频计算陷阱。",
+    },
+    {
+        "id": "nb-qa",
+        "title": "跨源溯源问答（作业卡壳时）",
+        "text": "我在做 [某知识点/某题型] 时卡住了。请仅依据本笔记本中的教材与讲义：1) 给出最核心的定理条件与适用边界（附出处与页码）；2) 对比教材原话与课堂讲义的强调重点；3) 给我 3 道由浅入深的自测小题（先不给答案）。",
+    },
+    {
+        "id": "nb-consistency",
+        "title": "论文与 PPT 一致性核查（答辩前）",
+        "text": "请交叉比对本笔记本中的“研究报告/学术重写稿”与“PPT讲稿/选题报告”，列出所有不一致之处：1) 实验参数、测量数值、不确定度或公式符号前后不统一的地方；2) PPT 出现但论文未充分论证的结论；3) 提出 5 个评委最可能追问的细节问题。",
+    },
+    {
+        "id": "nb-exam",
+        "title": "考前 48 小时速刷清单",
+        "text": "请综合本笔记本中的全部复习讲义、错题本与真题，生成一份“考前 48 小时速刷清单”，按【必背公式/结论】【高频大题套路】【易错概念辨析】三栏整理，每条不超过 2 行并标注来源文件名。",
+    },
+]
+
+DEFAULT_WF_BINDINGS = {
+    "wf-01": {"promptKeys": ["01_"], "nbIds": ["nb-audio", "nb-qa", "nb-exam"]},
+    "wf-02": {"promptKeys": ["02_", "03_", "04_"], "nbIds": ["nb-consistency", "nb-qa"]},
+    "wf-03": {"promptKeys": ["05_", "06_"], "nbIds": ["nb-consistency", "nb-audio"]},
+    "wf-04": {"promptKeys": [], "nbIds": ["nb-qa"]},
+}
 
 
 def _safe_resolve(rel_path: str) -> pathlib.Path:
@@ -284,7 +316,7 @@ def _get_unit_detail(rel_path: str) -> dict[str, Any]:
     }
 
 
-def _load_ai_studio_prompts() -> list[dict[str, Any]]:
+def _load_builtin_ai_studio_prompts() -> list[dict[str, Any]]:
     results = []
     if not PROMPTS_DIR.is_dir():
         return results
@@ -305,8 +337,117 @@ def _load_ai_studio_prompts() -> list[dict[str, Any]]:
             "setting": setting,
             "prompt": prompt_text,
             "relPath": fp.name,
+            "isBuiltin": True,
+            "isCustom": False,
         })
     return results
+
+
+def _default_wf_configs(builtin_ai: list[dict[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for wf_id, spec in DEFAULT_WF_BINDINGS.items():
+        keys = spec["promptKeys"]
+        ai_ids = [
+            p["id"] for p in builtin_ai
+            if any(p["id"].startswith(k) or k in p["title"] for k in keys)
+        ]
+        out[wf_id] = {
+            "aiIds": ai_ids,
+            "nbIds": list(spec["nbIds"]),
+            "quickItems": [],
+        }
+    return out
+
+
+def _load_custom_prompts_doc(builtin_ai: list[dict[str, Any]]) -> dict[str, Any]:
+    doc = tj._read_json(CUSTOM_PROMPTS_FILE, None)
+    if isinstance(doc, dict) and isinstance(doc.get("nbPrompts"), list) and isinstance(doc.get("wfConfigs"), dict):
+        doc.setdefault("aiOverrides", {})
+        doc.setdefault("aiHidden", [])
+        doc.setdefault("aiCustom", [])
+        for wf_id, def_cfg in _default_wf_configs(builtin_ai).items():
+            cfg = doc["wfConfigs"].setdefault(wf_id, def_cfg)
+            cfg.setdefault("aiIds", [])
+            cfg.setdefault("nbIds", [])
+            cfg.setdefault("quickItems", [])
+        return doc
+
+    new_doc = {
+        "version": 1,
+        "aiOverrides": {},
+        "aiHidden": [],
+        "aiCustom": [],
+        "nbPrompts": [dict(x) for x in DEFAULT_NB_PROMPTS],
+        "wfConfigs": _default_wf_configs(builtin_ai),
+    }
+    tj._atomic_write_json(CUSTOM_PROMPTS_FILE, new_doc)
+    return new_doc
+
+
+def _build_prompts_payload() -> dict[str, Any]:
+    builtin_ai = _load_builtin_ai_studio_prompts()
+    doc = _load_custom_prompts_doc(builtin_ai)
+    hidden = set(doc.get("aiHidden") or [])
+    overrides = doc.get("aiOverrides") or {}
+
+    effective_ai: list[dict[str, Any]] = []
+    for p in builtin_ai:
+        pid = p["id"]
+        if pid in hidden:
+            continue
+        ov = overrides.get(pid)
+        if isinstance(ov, dict):
+            effective_ai.append({
+                **p,
+                "title": str(ov.get("title") or p["title"]),
+                "scope": str(ov.get("scope") if "scope" in ov else p["scope"]),
+                "setting": str(ov.get("setting") if "setting" in ov else p["setting"]),
+                "prompt": str(ov.get("prompt") or p["prompt"]),
+            })
+        else:
+            effective_ai.append(p)
+
+    for cp in doc.get("aiCustom") or []:
+        if not isinstance(cp, dict) or not cp.get("id"):
+            continue
+        effective_ai.append({
+            "id": str(cp["id"]),
+            "title": str(cp.get("title") or "自定义模板"),
+            "scope": str(cp.get("scope") or ""),
+            "setting": str(cp.get("setting") or ""),
+            "prompt": str(cp.get("prompt") or ""),
+            "relPath": "",
+            "isBuiltin": False,
+            "isCustom": True,
+        })
+
+    effective_nb: list[dict[str, Any]] = []
+    for np in doc.get("nbPrompts") or []:
+        if not isinstance(np, dict) or not np.get("id"):
+            continue
+        effective_nb.append({
+            "id": str(np["id"]),
+            "title": str(np.get("title") or "提问模板"),
+            "text": str(np.get("text") or ""),
+        })
+
+    ai_id_set = {p["id"] for p in effective_ai}
+    nb_id_set = {n["id"] for n in effective_nb}
+    wf_configs: dict[str, Any] = {}
+    for wf_id, cfg in (doc.get("wfConfigs") or {}).items():
+        if not isinstance(cfg, dict):
+            continue
+        wf_configs[wf_id] = {
+            "aiIds": [x for x in (cfg.get("aiIds") or []) if x in ai_id_set],
+            "nbIds": [x for x in (cfg.get("nbIds") or []) if x in nb_id_set],
+            "quickItems": list(cfg.get("quickItems") or []),
+        }
+
+    return {
+        "prompts": effective_ai,
+        "nbPrompts": effective_nb,
+        "wfConfigs": wf_configs,
+    }
 
 
 def _scan_caches() -> dict[str, Any]:
@@ -372,6 +513,8 @@ def _build_dashboard(initial_tab: str = "today", selected_unit: str = "", workfl
         key=lambda u: -(u.get("lastModifiedTs") or 0.0),
     )[:6]
 
+    prompts_payload = _build_prompts_payload()
+
     return {
         "tab": initial_tab,
         "workflowSubtab": workflow_subtab,
@@ -379,7 +522,9 @@ def _build_dashboard(initial_tab: str = "today", selected_unit: str = "", workfl
         "units": units,
         "recentUnits": recent_units,
         "detail": detail,
-        "prompts": _load_ai_studio_prompts(),
+        "prompts": prompts_payload["prompts"],
+        "nbPrompts": prompts_payload["nbPrompts"],
+        "wfConfigs": prompts_payload["wfConfigs"],
         "caches": _scan_caches(),
         "inbox": _scan_inbox_preview(),
         "campus": tj.load_campus_state(units),
@@ -635,12 +780,48 @@ def _tool_app_bookmark_add(args: dict[str, Any]) -> dict[str, Any]:
         name=str(args.get("name") or ""),
         url=str(args.get("url") or ""),
         description=str(args.get("description") or ""),
-        group=str(args.get("group") or "个人收藏"),
+        group=str(args.get("group") or ""),
         pin=bool(args.get("pin", True)),
     )
     return {
         "content": [{"type": "text", "text": "已添加书签"}],
         "structuredContent": {"links": links, "message": f"已添加「{args.get('name')}」"},
+    }
+
+
+def _tool_app_bookmark_update(args: dict[str, Any]) -> dict[str, Any]:
+    pin_arg = args.get("pin")
+    pin_val: bool | None = bool(pin_arg) if isinstance(pin_arg, bool) else None
+    links = tj.update_bookmark(
+        item_id=str(args.get("id") or ""),
+        url=str(args.get("url") or ""),
+        name=str(args.get("name") or ""),
+        new_url=str(args.get("newUrl") or args.get("url") or ""),
+        description=str(args.get("description") or ""),
+        group=str(args.get("group") or ""),
+        pin=pin_val,
+    )
+    return {
+        "content": [{"type": "text", "text": "已更新网址"}],
+        "structuredContent": {"links": links, "message": f"已更新「{args.get('name')}」"},
+    }
+
+
+def _tool_app_bookmark_category_manage(args: dict[str, Any]) -> dict[str, Any]:
+    act = str(args.get("action") or "").strip()
+    links = tj.manage_link_categories(
+        action=act,
+        title=str(args.get("title") or ""),
+        new_title=str(args.get("newTitle") or ""),
+        category_id=str(args.get("categoryId") or ""),
+        target_group=str(args.get("targetGroup") or ""),
+        direction=str(args.get("direction") or ""),
+    )
+    msg_map = {"add": "已新建分类", "rename": "已重命名分类", "delete": "已删除分类并迁移网址", "move": "已调整分类顺序"}
+    msg = msg_map.get(act, "已更新分类")
+    return {
+        "content": [{"type": "text", "text": msg}],
+        "structuredContent": {"links": links, "message": msg},
     }
 
 
@@ -781,11 +962,17 @@ def _tool_app_library_holdings(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tool_app_canvas_sync_course(args: dict[str, Any]) -> dict[str, Any]:
+    raw_rels = args.get("targetUnitRels")
+    rels: list[str] = [str(x).strip() for x in raw_rels if str(x).strip()] if isinstance(raw_rels, list) else []
+    new_folder = str(args.get("newFolderName") or "").strip()
+    if new_folder:
+        rels.append(f"10 课程 Courses/{tj._sanitize_folder_name(new_folder)}")
     sync_res = tj.sync_canvas_course_to_docs(
         docs_root=DOCS_ROOT,
         course_id=args.get("courseId") or "",
         course_name=str(args.get("courseName") or ""),
         target_unit_rel=str(args.get("targetUnitRel") or ""),
+        target_unit_rels=rels or None,
         download_files=bool(args.get("downloadFiles", True)),
     )
     tab = str(args.get("stayOnTab") or "files")
@@ -795,6 +982,222 @@ def _tool_app_canvas_sync_course(args: dict[str, Any]) -> dict[str, Any]:
     data["message"] = sync_res["message"]
     data["syncSummary"] = sync_res
     return {"content": [{"type": "text", "text": sync_res["message"]}], "structuredContent": data}
+
+
+def _tool_app_canvas_set_course_links(args: dict[str, Any]) -> dict[str, Any]:
+    raw_rels = args.get("targetUnitRels")
+    rels: list[str] = [str(x).strip() for x in raw_rels if str(x).strip()] if isinstance(raw_rels, list) else []
+    new_folder = str(args.get("newFolderName") or "").strip()
+    create_missing = False
+    if new_folder:
+        rels.append(f"10 课程 Courses/{tj._sanitize_folder_name(new_folder)}")
+        create_missing = True
+    saved = tj.set_canvas_course_links(
+        docs_root=DOCS_ROOT,
+        course_id=args.get("courseId") or "",
+        target_unit_rels=rels,
+        create_missing=create_missing,
+    )
+    units = _scan_units()
+    campus = tj.load_campus_state(units)
+    msg = f"已关联 {len(saved)} 个本地课程目录" if saved else "已清空课程目录关联"
+    payload: dict[str, Any] = {"campus": campus, "message": msg}
+    if create_missing:
+        payload["units"] = units
+    return {"content": [{"type": "text", "text": msg}], "structuredContent": payload}
+
+
+def _tool_app_prompt_save(args: dict[str, Any]) -> dict[str, Any]:
+    kind = str(args.get("kind") or "ai").strip().lower()
+    pid = str(args.get("id") or "").strip()
+    title = str(args.get("title") or "").strip()
+    if not title:
+        return {"isError": True, "content": [{"type": "text", "text": "模板名称不能为空"}]}
+
+    builtin_ai = _load_builtin_ai_studio_prompts()
+    builtin_ids = {p["id"] for p in builtin_ai}
+    doc = _load_custom_prompts_doc(builtin_ai)
+    saved_id = pid
+
+    if kind == "ai":
+        prompt_body = str(args.get("prompt") or "").strip()
+        scope = str(args.get("scope") or "").strip()
+        setting = str(args.get("setting") or "").strip()
+        if not prompt_body:
+            return {"isError": True, "content": [{"type": "text", "text": "提示词正文不能为空"}]}
+        if pid and pid in builtin_ids:
+            doc["aiOverrides"][pid] = {"title": title, "scope": scope, "setting": setting, "prompt": prompt_body}
+            doc["aiHidden"] = [x for x in (doc.get("aiHidden") or []) if x != pid]
+        elif pid:
+            found = False
+            for item in doc.get("aiCustom") or []:
+                if item.get("id") == pid:
+                    item.update({"title": title, "scope": scope, "setting": setting, "prompt": prompt_body})
+                    found = True
+                    break
+            if not found:
+                doc.setdefault("aiCustom", []).append({"id": pid, "title": title, "scope": scope, "setting": setting, "prompt": prompt_body})
+        else:
+            saved_id = f"ai_custom_{uuid.uuid4().hex[:8]}"
+            doc.setdefault("aiCustom", []).append({"id": saved_id, "title": title, "scope": scope, "setting": setting, "prompt": prompt_body})
+        wf_id = str(args.get("wfId") or "").strip()
+        if wf_id and wf_id in (doc.get("wfConfigs") or {}):
+            ai_ids = doc["wfConfigs"][wf_id].setdefault("aiIds", [])
+            if saved_id not in ai_ids:
+                ai_ids.append(saved_id)
+        msg = f"已保存 AI Studio 模板「{title}」"
+    elif kind == "nb":
+        text = str(args.get("text") or "").strip()
+        if not text:
+            return {"isError": True, "content": [{"type": "text", "text": "提问内容不能为空"}]}
+        if pid:
+            found = False
+            for item in doc.get("nbPrompts") or []:
+                if item.get("id") == pid:
+                    item.update({"title": title, "text": text})
+                    found = True
+                    break
+            if not found:
+                doc.setdefault("nbPrompts", []).append({"id": pid, "title": title, "text": text})
+        else:
+            saved_id = f"nb_custom_{uuid.uuid4().hex[:8]}"
+            doc.setdefault("nbPrompts", []).append({"id": saved_id, "title": title, "text": text})
+        wf_id = str(args.get("wfId") or "").strip()
+        if wf_id and wf_id in (doc.get("wfConfigs") or {}):
+            nb_ids = doc["wfConfigs"][wf_id].setdefault("nbIds", [])
+            if saved_id not in nb_ids:
+                nb_ids.append(saved_id)
+        msg = f"已保存 NotebookLM 提问模板「{title}」"
+    else:
+        return {"isError": True, "content": [{"type": "text", "text": f"不支持的模板类型：{kind}"}]}
+
+    tj._atomic_write_json(CUSTOM_PROMPTS_FILE, doc)
+    payload = _build_prompts_payload()
+    payload["savedId"] = saved_id
+    payload["message"] = msg
+    return {"content": [{"type": "text", "text": msg}], "structuredContent": payload}
+
+
+def _tool_app_prompt_delete(args: dict[str, Any]) -> dict[str, Any]:
+    kind = str(args.get("kind") or "ai").strip().lower()
+    pid = str(args.get("id") or "").strip()
+    if not pid:
+        return {"isError": True, "content": [{"type": "text", "text": "缺少模板 ID"}]}
+
+    builtin_ai = _load_builtin_ai_studio_prompts()
+    builtin_ids = {p["id"] for p in builtin_ai}
+    doc = _load_custom_prompts_doc(builtin_ai)
+
+    if kind == "ai":
+        if pid in builtin_ids:
+            hidden = doc.setdefault("aiHidden", [])
+            if pid not in hidden:
+                hidden.append(pid)
+            (doc.get("aiOverrides") or {}).pop(pid, None)
+        else:
+            doc["aiCustom"] = [x for x in (doc.get("aiCustom") or []) if x.get("id") != pid]
+        for cfg in (doc.get("wfConfigs") or {}).values():
+            cfg["aiIds"] = [x for x in (cfg.get("aiIds") or []) if x != pid]
+        msg = "已删除该 AI Studio 模板"
+    elif kind == "nb":
+        doc["nbPrompts"] = [x for x in (doc.get("nbPrompts") or []) if x.get("id") != pid]
+        for cfg in (doc.get("wfConfigs") or {}).values():
+            cfg["nbIds"] = [x for x in (cfg.get("nbIds") or []) if x != pid]
+        msg = "已删除该 NotebookLM 提问模板"
+    else:
+        return {"isError": True, "content": [{"type": "text", "text": f"不支持的模板类型：{kind}"}]}
+
+    tj._atomic_write_json(CUSTOM_PROMPTS_FILE, doc)
+    payload = _build_prompts_payload()
+    payload["message"] = msg
+    return {"content": [{"type": "text", "text": msg}], "structuredContent": payload}
+
+
+def _tool_app_wf_item_save(args: dict[str, Any]) -> dict[str, Any]:
+    wf_id = str(args.get("wfId") or "").strip()
+    mode = str(args.get("mode") or "").strip()
+    if not wf_id:
+        return {"isError": True, "content": [{"type": "text", "text": "缺少工作流 ID"}]}
+
+    builtin_ai = _load_builtin_ai_studio_prompts()
+    doc = _load_custom_prompts_doc(builtin_ai)
+    wf_cfg = doc.setdefault("wfConfigs", {}).setdefault(wf_id, {"aiIds": [], "nbIds": [], "quickItems": []})
+
+    if mode == "bind_ai":
+        pid = str(args.get("promptId") or "").strip()
+        if not pid:
+            return {"isError": True, "content": [{"type": "text", "text": "请选择要关联的 AI Studio 模板"}]}
+        ai_ids = wf_cfg.setdefault("aiIds", [])
+        if pid not in ai_ids:
+            ai_ids.append(pid)
+        msg = "已关联 AI Studio 模板到当前工作流"
+    elif mode == "bind_nb":
+        pid = str(args.get("promptId") or "").strip()
+        if not pid:
+            return {"isError": True, "content": [{"type": "text", "text": "请选择要关联的 NotebookLM 提问模板"}]}
+        nb_ids = wf_cfg.setdefault("nbIds", [])
+        if pid not in nb_ids:
+            nb_ids.append(pid)
+        msg = "已关联 NotebookLM 提问到当前工作流"
+    elif mode == "custom_prompt":
+        title = str(args.get("title") or "").strip()
+        desc = str(args.get("desc") or "").strip()
+        text = str(args.get("text") or "").strip()
+        if not title or not text:
+            return {"isError": True, "content": [{"type": "text", "text": "请填写提示词名称与正文"}]}
+        wf_cfg.setdefault("quickItems", []).append({
+            "id": f"qf_{uuid.uuid4().hex[:8]}",
+            "kind": "prompt",
+            "title": title,
+            "desc": desc,
+            "text": text,
+        })
+        msg = f"已添加快捷提示词「{title}」"
+    elif mode == "custom_link":
+        title = str(args.get("title") or "").strip()
+        desc = str(args.get("desc") or "").strip()
+        url = str(args.get("url") or "").strip()
+        if not title or not re.match(r"^https?://", url, re.I):
+            return {"isError": True, "content": [{"type": "text", "text": "请填写名称与以 http(s):// 开头的网址"}]}
+        wf_cfg.setdefault("quickItems", []).append({
+            "id": f"qf_{uuid.uuid4().hex[:8]}",
+            "kind": "link",
+            "title": title,
+            "desc": desc or url,
+            "url": url,
+        })
+        msg = f"已添加快捷入口「{title}」"
+    else:
+        return {"isError": True, "content": [{"type": "text", "text": f"不支持的添加模式：{mode}"}]}
+
+    tj._atomic_write_json(CUSTOM_PROMPTS_FILE, doc)
+    payload = _build_prompts_payload()
+    payload["message"] = msg
+    return {"content": [{"type": "text", "text": msg}], "structuredContent": payload}
+
+
+def _tool_app_wf_item_remove(args: dict[str, Any]) -> dict[str, Any]:
+    wf_id = str(args.get("wfId") or "").strip()
+    item_type = str(args.get("itemType") or "").strip()
+    item_id = str(args.get("id") or "").strip()
+    if not wf_id or not item_id:
+        return {"isError": True, "content": [{"type": "text", "text": "缺少工作流或条目 ID"}]}
+
+    builtin_ai = _load_builtin_ai_studio_prompts()
+    doc = _load_custom_prompts_doc(builtin_ai)
+    wf_cfg = (doc.get("wfConfigs") or {}).get(wf_id)
+    if isinstance(wf_cfg, dict):
+        if item_type == "ai":
+            wf_cfg["aiIds"] = [x for x in (wf_cfg.get("aiIds") or []) if x != item_id]
+        elif item_type == "nb":
+            wf_cfg["nbIds"] = [x for x in (wf_cfg.get("nbIds") or []) if x != item_id]
+        elif item_type == "quick":
+            wf_cfg["quickItems"] = [x for x in (wf_cfg.get("quickItems") or []) if x.get("id") != item_id]
+        tj._atomic_write_json(CUSTOM_PROMPTS_FILE, doc)
+
+    payload = _build_prompts_payload()
+    payload["message"] = "已从当前工作流移除"
+    return {"content": [{"type": "text", "text": "已移除"}], "structuredContent": payload}
 
 
 TOOLS = [
@@ -952,6 +1355,41 @@ TOOLS = [
         "_meta": {"ui": {"visibility": ["app"]}},
     },
     {
+        "name": "app_bookmark_update",
+        "description": "修改书签的名称、链接、备注、分类或置顶状态。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "url": {"type": "string"},
+                "newUrl": {"type": "string"},
+                "name": {"type": "string"},
+                "description": {"type": "string"},
+                "group": {"type": "string"},
+                "pin": {"type": "boolean"},
+            },
+            "required": ["name"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_bookmark_category_manage",
+        "description": "管理校园网页分类：新建、重命名、调整顺序或删除并迁移网址。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "rename", "delete", "move"]},
+                "title": {"type": "string"},
+                "newTitle": {"type": "string"},
+                "categoryId": {"type": "string"},
+                "targetGroup": {"type": "string"},
+                "direction": {"type": "string", "enum": ["up", "down"]},
+            },
+            "required": ["action"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
         "name": "app_bookmark_remove",
         "description": "删除指定网址。",
         "inputSchema": {
@@ -1033,17 +1471,97 @@ TOOLS = [
     },
     {
         "name": "app_canvas_sync_course",
-        "description": "将 Canvas 课程按三层目录建课并增量同步作业说明与新课件（不覆盖任何已有文件）。",
+        "description": "将 Canvas 课程按三层目录建课并增量同步作业说明与新课件（支持多目标目录，不覆盖任何已有文件）。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "courseId": {"type": ["integer", "string"]},
                 "courseName": {"type": "string"},
                 "targetUnitRel": {"type": "string"},
+                "targetUnitRels": {"type": "array", "items": {"type": "string"}},
+                "newFolderName": {"type": "string"},
                 "downloadFiles": {"type": "boolean"},
                 "stayOnTab": {"type": "string"},
             },
             "required": ["courseId"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_canvas_set_course_links",
+        "description": "设置 Canvas 课程与本地 10 课程 Courses 目录的 1 对多映射。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "courseId": {"type": ["integer", "string"]},
+                "targetUnitRels": {"type": "array", "items": {"type": "string"}},
+                "newFolderName": {"type": "string"},
+            },
+            "required": ["courseId"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_prompt_save",
+        "description": "新增或修改 AI Studio 角色模板或 NotebookLM 提问模板。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["ai", "nb"]},
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "scope": {"type": "string"},
+                "setting": {"type": "string"},
+                "prompt": {"type": "string"},
+                "text": {"type": "string"},
+                "wfId": {"type": "string"},
+            },
+            "required": ["kind", "title"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_prompt_delete",
+        "description": "删除或隐藏指定的 AI Studio 角色模板或 NotebookLM 提问模板。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["ai", "nb"]},
+                "id": {"type": "string"},
+            },
+            "required": ["kind", "id"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_wf_item_save",
+        "description": "在指定工作流的「配套提示词与快捷入口」中关联已有模板或新增自定义提示词/快捷网址。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wfId": {"type": "string"},
+                "mode": {"type": "string", "enum": ["bind_ai", "bind_nb", "custom_prompt", "custom_link"]},
+                "promptId": {"type": "string"},
+                "title": {"type": "string"},
+                "desc": {"type": "string"},
+                "text": {"type": "string"},
+                "url": {"type": "string"},
+            },
+            "required": ["wfId", "mode"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_wf_item_remove",
+        "description": "从指定工作流的「配套提示词与快捷入口」移除绑定模板或自定义条目。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wfId": {"type": "string"},
+                "itemType": {"type": "string", "enum": ["ai", "nb", "quick"]},
+                "id": {"type": "string"},
+            },
+            "required": ["wfId", "itemType", "id"],
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
@@ -1063,6 +1581,8 @@ TOOL_HANDLERS = {
     "app_git_snapshot": _tool_app_git_snapshot,
     "app_open_web": _tool_app_open_web,
     "app_bookmark_add": _tool_app_bookmark_add,
+    "app_bookmark_update": _tool_app_bookmark_update,
+    "app_bookmark_category_manage": _tool_app_bookmark_category_manage,
     "app_bookmark_remove": _tool_app_bookmark_remove,
     "app_bookmark_pin": _tool_app_bookmark_pin,
     "app_campus_login": _tool_app_campus_login,
@@ -1075,6 +1595,11 @@ TOOL_HANDLERS = {
     "app_library_search": _tool_app_library_search,
     "app_library_holdings": _tool_app_library_holdings,
     "app_canvas_sync_course": _tool_app_canvas_sync_course,
+    "app_canvas_set_course_links": _tool_app_canvas_set_course_links,
+    "app_prompt_save": _tool_app_prompt_save,
+    "app_prompt_delete": _tool_app_prompt_delete,
+    "app_wf_item_save": _tool_app_wf_item_save,
+    "app_wf_item_remove": _tool_app_wf_item_remove,
 }
 
 
