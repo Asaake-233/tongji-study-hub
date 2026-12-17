@@ -528,6 +528,7 @@ def _build_dashboard(initial_tab: str = "today", selected_unit: str = "", workfl
         "caches": _scan_caches(),
         "inbox": _scan_inbox_preview(),
         "campus": tj.load_campus_state(units),
+        "uiPrefs": tj.load_ui_prefs(),
         "docsRoot": str(DOCS_ROOT),
     }
 
@@ -961,12 +962,31 @@ def _tool_app_library_holdings(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _tool_app_canvas_preview_sync(args: dict[str, Any]) -> dict[str, Any]:
+    raw_rels = args.get("targetUnitRels")
+    rels: list[str] = [str(x).strip() for x in raw_rels if str(x).strip()] if isinstance(raw_rels, list) else []
+    preview = tj.preview_canvas_sync(
+        docs_root=DOCS_ROOT,
+        course_id=args.get("courseId") or "",
+        target_unit_rels=rels,
+    )
+    return {
+        "content": [{"type": "text", "text": f"发现 {len(preview['newFiles'])} 份新课件、{len(preview['newAssignments'])} 份新作业"}],
+        "structuredContent": {"preview": preview},
+    }
+
+
 def _tool_app_canvas_sync_course(args: dict[str, Any]) -> dict[str, Any]:
     raw_rels = args.get("targetUnitRels")
     rels: list[str] = [str(x).strip() for x in raw_rels if str(x).strip()] if isinstance(raw_rels, list) else []
     new_folder = str(args.get("newFolderName") or "").strip()
     if new_folder:
         rels.append(f"10 课程 Courses/{tj._sanitize_folder_name(new_folder)}")
+    raw_file_routes = args.get("fileRoutes")
+    file_routes = raw_file_routes if isinstance(raw_file_routes, dict) else None
+    raw_asg_routes = args.get("assignmentRoutes")
+    asg_routes = raw_asg_routes if isinstance(raw_asg_routes, dict) else None
+
     sync_res = tj.sync_canvas_course_to_docs(
         docs_root=DOCS_ROOT,
         course_id=args.get("courseId") or "",
@@ -974,6 +994,8 @@ def _tool_app_canvas_sync_course(args: dict[str, Any]) -> dict[str, Any]:
         target_unit_rel=str(args.get("targetUnitRel") or ""),
         target_unit_rels=rels or None,
         download_files=bool(args.get("downloadFiles", True)),
+        file_routes=file_routes,
+        assignment_routes=asg_routes,
     )
     tab = str(args.get("stayOnTab") or "files")
     if tab not in VALID_TABS:
@@ -982,6 +1004,23 @@ def _tool_app_canvas_sync_course(args: dict[str, Any]) -> dict[str, Any]:
     data["message"] = sync_res["message"]
     data["syncSummary"] = sync_res
     return {"content": [{"type": "text", "text": sync_res["message"]}], "structuredContent": data}
+
+
+def _tool_app_save_today_cards(args: dict[str, Any]) -> dict[str, Any]:
+    cards = args.get("cards") if isinstance(args.get("cards"), list) else []
+    prefs = tj.save_today_cards(cards)
+    return {
+        "content": [{"type": "text", "text": "已保存今日顶部卡片配置"}],
+        "structuredContent": {"uiPrefs": prefs, "message": "已保存今日快捷卡片配置"},
+    }
+
+
+def _tool_app_fetch_favicons(args: dict[str, Any]) -> dict[str, Any]:
+    links = tj.fetch_missing_favicons(force=bool(args.get("force", False)))
+    return {
+        "content": [{"type": "text", "text": "ok"}],
+        "structuredContent": {"links": links},
+    }
 
 
 def _tool_app_canvas_set_course_links(args: dict[str, Any]) -> dict[str, Any]:
@@ -1470,8 +1509,21 @@ TOOLS = [
         "_meta": {"ui": {"visibility": ["app"]}},
     },
     {
+        "name": "app_canvas_preview_sync",
+        "description": "预览指定 Canvas 课程尚未同步到本地目标目录的新课件与新作业清单。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "courseId": {"type": ["integer", "string"]},
+                "targetUnitRels": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["courseId"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
         "name": "app_canvas_sync_course",
-        "description": "将 Canvas 课程按三层目录建课并增量同步作业说明与新课件（支持多目标目录，不覆盖任何已有文件）。",
+        "description": "将 Canvas 课程按三层目录建课并增量同步作业说明与新课件（支持多目标目录与按文件分流，不覆盖任何已有文件）。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1481,10 +1533,28 @@ TOOLS = [
                 "targetUnitRels": {"type": "array", "items": {"type": "string"}},
                 "newFolderName": {"type": "string"},
                 "downloadFiles": {"type": "boolean"},
+                "fileRoutes": {"type": "object"},
+                "assignmentRoutes": {"type": "object"},
                 "stayOnTab": {"type": "string"},
             },
             "required": ["courseId"],
         },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_save_today_cards",
+        "description": "保存「今日」页顶部快捷卡片自定义配置。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"cards": {"type": "array", "items": {"type": "object"}}},
+            "required": ["cards"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
+        "name": "app_fetch_favicons",
+        "description": "后台抓取并本地缓存校园网址的真实 favicon 图标。",
+        "inputSchema": {"type": "object", "properties": {"force": {"type": "boolean"}}},
         "_meta": {"ui": {"visibility": ["app"]}},
     },
     {
@@ -1594,8 +1664,11 @@ TOOL_HANDLERS = {
     "app_campus_card": _tool_app_campus_card,
     "app_library_search": _tool_app_library_search,
     "app_library_holdings": _tool_app_library_holdings,
+    "app_canvas_preview_sync": _tool_app_canvas_preview_sync,
     "app_canvas_sync_course": _tool_app_canvas_sync_course,
     "app_canvas_set_course_links": _tool_app_canvas_set_course_links,
+    "app_save_today_cards": _tool_app_save_today_cards,
+    "app_fetch_favicons": _tool_app_fetch_favicons,
     "app_prompt_save": _tool_app_prompt_save,
     "app_prompt_delete": _tool_app_prompt_delete,
     "app_wf_item_save": _tool_app_wf_item_save,

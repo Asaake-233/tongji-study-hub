@@ -324,14 +324,19 @@ async function downloadSingleCanvasFile(downloadUrl, cookie, destPath, maxBytes)
 	return { downloadedBytes: buf.byteLength };
 }
 
-export async function syncCourseFiles(doc, courseId, { destDir, maxMb = 40 } = {}) {
+export async function syncCourseFiles(doc, courseId, { destDir, maxMb = 40, fileIds = null } = {}) {
 	if (!destDir || typeof destDir !== "string") {
 		throw new CampusError("INVALID_ARGUMENT", "缺少目标目录 destDir");
 	}
 	const cookie = canvasCookie(doc);
 	if (!cookie) throw new CampusError("LOGIN_REQUIRED", "Canvas 没有登录态", "请先点击「扫码登录」");
 
-	const list = await files(doc, courseId);
+	const allFiles = await files(doc, courseId);
+	const idFilter =
+		fileIds && (Array.isArray(fileIds) ? fileIds.length > 0 : fileIds.size > 0)
+			? new Set([...fileIds].map((x) => String(x).trim()).filter(Boolean))
+			: null;
+	const list = idFilter ? allFiles.filter((f) => idFilter.has(String(f.id))) : allFiles;
 	mkdirSync(destDir, { recursive: true });
 	const maxBytes = Math.max(1, Math.min(Number(maxMb) || 40, 100)) * 1024 * 1024;
 

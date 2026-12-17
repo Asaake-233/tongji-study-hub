@@ -112,6 +112,40 @@ interface LinkItem {
   thirdParty?: boolean;
   intranet?: boolean;
   groupTitle?: string;
+  favicon?: string;
+}
+
+interface TodayCardConfig {
+  id: string;
+  kind: 'builtin' | 'url';
+  title?: string;
+  url?: string;
+  sub?: string;
+}
+
+interface CanvasPreviewFile {
+  id: string;
+  name: string;
+  sizeMb: number;
+  moduleName: string;
+  existingIn: string[];
+}
+
+interface CanvasPreviewAssignment {
+  id: string;
+  title: string;
+  dueAt: string;
+  submitted: boolean;
+  existingIn: string[];
+}
+
+interface CanvasSyncPreview {
+  courseId: string;
+  newFiles: CanvasPreviewFile[];
+  existingFilesCount: number;
+  newAssignments: CanvasPreviewAssignment[];
+  existingAssignmentsCount: number;
+  errors: string[];
 }
 
 interface LinkCategory {
@@ -234,6 +268,7 @@ interface DashboardState {
   caches: { items: CacheItem[]; totalFiles: number; totalMb: number };
   inbox: { count: number; proposals: InboxProposal[] };
   campus: CampusState;
+  uiPrefs?: { todayCards: TodayCardConfig[] };
   docsRoot: string;
 }
 
@@ -450,6 +485,17 @@ let syncModalStayTab = 'campus';
 let syncModalMode: 'sync' | 'links' = 'sync';
 let syncSelectedUnits = new Set<string>();
 let syncNewFolderName = '';
+let syncPreviewLoading = false;
+let syncPreview: CanvasSyncPreview | null = null;
+let syncFileRoutes: Record<string, string[]> = {};
+let syncAsgRoutes: Record<string, string[]> = {};
+
+let showTodayCardEditor = false;
+let customCardTitle = '';
+let customCardUrl = '';
+let customCardSub = '';
+let filesUnitSearch = '';
+let faviconsFetchTriggered = false;
 
 let aiEditId = '';
 let aiEditTitle = '';
@@ -1454,23 +1500,46 @@ function renderOverlay(autoFocus = false) {
     `;
   } else if (ov.type === 'modal-canvas-sync') {
     const courseUnits = state.units.filter((u) => u.group === '10 课程 Courses');
+    const activeTargetRels = Array.from(syncSelectedUnits);
+    if (syncNewFolderName.trim()) {
+      const nfRel = `10 课程 Courses/${syncNewFolderName.trim()}`;
+      if (!activeTargetRels.includes(nfRel)) activeTargetRels.push(nfRel);
+    }
+    const shortLabel = (rel: string) => rel.replace(/^10 课程 Courses\//, '');
+    const routeCounts: Record<string, number> = {};
+    for (const r of activeTargetRels) routeCounts[r] = 0;
+    if (syncPreview) {
+      if (syncModalDownload) {
+        for (const f of syncPreview.newFiles) {
+          for (const r of syncFileRoutes[f.id] || []) {
+            if (r in routeCounts) routeCounts[r] += 1;
+          }
+        }
+      }
+      for (const a of syncPreview.newAssignments) {
+        for (const r of syncAsgRoutes[a.id] || []) {
+          if (r in routeCounts) routeCounts[r] += 1;
+        }
+      }
+    }
+
     html = `
       <div class="overlay-backdrop" role="presentation">
         <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="ov-title">
           <div class="modal-head">
             <div>
-              <h3 id="ov-title">${syncModalMode === 'links' ? '关联本地课程目录' : '确认 Canvas 同步目标目录'}</h3>
-              <div class="muted" style="margin-top:2px">${esc(syncModalCourseName)} · 支持 1 门 Canvas 课同时关联多个本地文件夹（如力学 + 热学）</div>
+              <h3 id="ov-title">${syncModalMode === 'links' ? '关联本地课程目录' : '确认 Canvas 同步 · 新文件分流'}</h3>
+              <div class="muted" style="margin-top:2px">${esc(syncModalCourseName)} · 支持 1 门课按文件分配到多个本地目录（绝不覆盖已有文件）</div>
             </div>
             <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
           </div>
           <div class="modal-body">
             <div class="stack-sm">
               <div class="between">
-                <span class="muted" style="font-weight:600">勾选本地「10 课程 Courses」目标目录（可多选）</span>
+                <span class="muted" style="font-weight:600">1. 选择参与同步的本地目录（可多选）</span>
                 <span class="muted num">已选 ${syncSelectedUnits.size} 个</span>
               </div>
-              <div class="check-list">
+              <div class="check-list" style="max-height:132px">
                 ${
                   courseUnits.length === 0
                     ? `<div class="muted" style="padding:10px">当前「10 课程 Courses」暂无目录，请在下方输入新目录名称</div>`
@@ -1482,7 +1551,7 @@ function renderOverlay(autoFocus = false) {
                                 <input type="checkbox" data-sync-unit="${esc(u.id)}" ${syncSelectedUnits.has(u.id) ? 'checked' : ''} />
                                 <span style="font-weight:500">${esc(u.name)}</span>
                               </span>
-                              <span class="muted num" style="font-size:11.5px">${u.totalFiles} 文件</span>
+                              <span class="muted num" style="font-size:12px">${u.totalFiles} 文件</span>
                             </label>
                           `,
                         )
@@ -1498,19 +1567,118 @@ function renderOverlay(autoFocus = false) {
               syncModalMode === 'sync'
                 ? `<label class="row" style="cursor:pointer;font-size:13px;color:var(--text-secondary)">
                      <input type="checkbox" id="sync-download-files" ${syncModalDownload ? 'checked' : ''} />
-                     <span>同时增量下载新课件至「01 资料 Sources/Canvas课件」（不覆盖已有文件）</span>
-                   </label>`
+                     <span>同时增量下载新课件至「01 资料 Sources/Canvas课件」</span>
+                   </label>
+                   <div class="stack-sm" style="padding-top:4px">
+                     <div class="between">
+                       <span class="muted" style="font-weight:600">2. 新文件与新作业分流清单</span>
+                       ${
+                         activeTargetRels.length > 0 && syncPreview
+                           ? `<div class="row" style="gap:10px">
+                                ${activeTargetRels
+                                  .map(
+                                    (r) =>
+                                      `<button class="text-link" type="button" data-action="sync-batch-route" data-target="${esc(r)}">全部→${esc(shortLabel(r))}</button>`,
+                                  )
+                                  .join('')}
+                                ${
+                                  activeTargetRels.length > 1
+                                    ? `<button class="text-link" type="button" data-action="sync-smart-route">按关键词预选</button>`
+                                    : ''
+                                }
+                              </div>`
+                           : ''
+                       }
+                     </div>
+                     ${
+                       syncPreviewLoading
+                         ? `<div class="surface-soft row" style="padding:12px;gap:10px">
+                              <span class="spin-ring" aria-hidden="true"></span>
+                              <span class="muted">正在拉取 Canvas 课件与作业列表并比对本地已有文件…</span>
+                            </div>`
+                         : syncPreview
+                           ? `<div class="check-list" style="max-height:210px">
+                                ${
+                                  syncPreview.errors.length > 0
+                                    ? `<div class="muted" style="padding:6px 8px;color:var(--amber)">${esc(syncPreview.errors.join(' · '))}</div>`
+                                    : ''
+                                }
+                                ${
+                                  syncModalDownload && syncPreview.newFiles.length > 0
+                                    ? syncPreview.newFiles
+                                        .map((f) => {
+                                          const curTargets = syncFileRoutes[f.id] || [];
+                                          return `
+                                            <div class="ed-row" style="padding:7px 8px;margin:0">
+                                              <div style="min-width:0;flex:1">
+                                                <div class="ed-title" style="font-size:13.5px" title="${esc(f.name)}">${esc(f.name)}</div>
+                                                <div class="ed-sub num" style="font-size:12px">课件${f.sizeMb ? ` · ${f.sizeMb} MB` : ''}${f.moduleName ? ` · ${esc(f.moduleName)}` : ''}</div>
+                                              </div>
+                                              <div class="row" style="gap:4px;flex-shrink:0">
+                                                ${activeTargetRels
+                                                  .map((r) => {
+                                                    const on = curTargets.includes(r);
+                                                    const exists = f.existingIn.includes(r);
+                                                    return `<button type="button" class="route-pill ${on ? 'active' : ''}" data-action="toggle-file-route" data-fid="${esc(f.id)}" data-target="${esc(r)}" ${exists ? 'title="该目录已存在同名文件（将跳过不覆盖）"' : ''}>${on ? '✓ ' : ''}${esc(shortLabel(r))}</button>`;
+                                                  })
+                                                  .join('')}
+                                              </div>
+                                            </div>
+                                          `;
+                                        })
+                                        .join('')
+                                    : ''
+                                }
+                                ${
+                                  syncPreview.newAssignments.length > 0
+                                    ? syncPreview.newAssignments
+                                        .map((a) => {
+                                          const curTargets = syncAsgRoutes[a.id] || [];
+                                          return `
+                                            <div class="ed-row" style="padding:7px 8px;margin:0">
+                                              <div style="min-width:0;flex:1">
+                                                <div class="ed-title" style="font-size:13.5px" title="${esc(a.title)}">作业 · ${esc(a.title)}</div>
+                                                <div class="ed-sub num" style="font-size:12px">截止 ${esc(a.dueAt)}</div>
+                                              </div>
+                                              <div class="row" style="gap:4px;flex-shrink:0">
+                                                ${activeTargetRels
+                                                  .map((r) => {
+                                                    const on = curTargets.includes(r);
+                                                    return `<button type="button" class="route-pill ${on ? 'active' : ''}" data-action="toggle-asg-route" data-aid="${esc(a.id)}" data-target="${esc(r)}">${on ? '✓ ' : ''}${esc(shortLabel(r))}</button>`;
+                                                  })
+                                                  .join('')}
+                                              </div>
+                                            </div>
+                                          `;
+                                        })
+                                        .join('')
+                                    : ''
+                                }
+                                ${
+                                  (!syncModalDownload || syncPreview.newFiles.length === 0) && syncPreview.newAssignments.length === 0
+                                    ? `<div class="muted" style="padding:12px;text-align:center">本地已包含全部课件与作业（已有 ${syncPreview.existingFilesCount} 份课件、${syncPreview.existingAssignmentsCount} 份作业说明）</div>`
+                                    : ''
+                                }
+                              </div>`
+                           : `<div class="muted">将增量同步该课程的作业说明${syncModalDownload ? '与新课件' : ''}至选定目录</div>`
+                     }
+                   </div>`
                 : ''
             }
           </div>
           <div class="modal-foot">
+            ${
+              syncModalMode === 'sync' && activeTargetRels.length > 0 && syncPreview
+                ? `<span class="muted num" style="margin-right:auto;font-size:12.5px">待写入：${activeTargetRels.map((r) => `${esc(shortLabel(r))} ${routeCounts[r] || 0} 项`).join(' · ')}</span>`
+                : ''
+            }
             <button class="btn" type="button" data-action="close-overlay">取消</button>
-            <button class="btn" type="button" data-action="confirm-canvas-links" ${busy ? 'disabled' : ''}>仅保存目录关联</button>
+            <button class="btn" type="button" data-action="confirm-canvas-links" ${busy ? 'disabled' : ''}>仅保存关联</button>
             ${
               syncModalMode === 'sync'
-                ? `<button class="btn btn-primary" type="button" data-action="confirm-canvas-sync" ${busy ? 'disabled' : ''}>
+                ? `<button class="btn btn-primary" type="button" data-action="confirm-canvas-sync" ${busy || syncPreviewLoading ? 'disabled' : ''}>
                      ${ico('check', 14)}
-                     <span>${syncModalDownload ? '确认同步作业与课件' : '确认同步作业说明'}</span>
+                     <span>确认按分配同步</span>
                    </button>`
                 : ''
             }
@@ -1998,6 +2166,26 @@ function formatDueBadge(dueIso: string | null, submitted: boolean): {
   return { dueText, badgeText: `${Math.ceil(diffHours / 24)} 天后`, badgeClass: 'blue', ruleClass: 'rule-blue' };
 }
 
+function triggerFaviconsIfNeeded() {
+  if (faviconsFetchTriggered) return;
+  const cats = state.campus?.links?.categories || [];
+  const hasMissing = cats.some((c) => c.items.some((it) => !it.favicon));
+  if (!hasMissing) return;
+  faviconsFetchTriggered = true;
+  app
+    .callServerTool({ name: 'app_fetch_favicons', arguments: {} }, { timeout: 25000 })
+    .then((res: any) => {
+      const sc = res?.structuredContent;
+      if (sc?.links && state.campus) {
+        state.campus.links = sc.links;
+        if (!activeOverlay) render();
+      }
+    })
+    .catch(() => {
+      // ignore background favicon fetch failure
+    });
+}
+
 function applyDashboard(data: any) {
   if (!data) return;
   state = {
@@ -2013,6 +2201,7 @@ function applyDashboard(data: any) {
     caches: data.caches ?? state.caches,
     inbox: data.inbox ?? state.inbox,
     campus: data.campus ?? state.campus,
+    uiPrefs: data.uiPrefs ?? state.uiPrefs,
     docsRoot: data.docsRoot ?? state.docsRoot,
   };
   if (data.workflowSubtab === 'prompts') {
@@ -2030,6 +2219,7 @@ function applyDashboard(data: any) {
   }
   loading = false;
   render();
+  triggerFaviconsIfNeeded();
 }
 
 // ==================== TAB 1: 今日 ====================
@@ -2140,37 +2330,143 @@ function renderTodayTab(): string {
         </div>
       </section>
 
-      <!-- 4 栏扁平毛玻璃快捷条（支持微弱光标聚光灯） -->
-      <section class="glass-bar" data-spotlight="1" aria-label="高频功能快捷入口">
-        <button class="gb-item" data-action="goto-campus-live-section" data-section="life">
-          <div>
-            <div class="gb-title">图书馆空位</div>
-            <div class="gb-sub">${seatSub}</div>
-          </div>
-          <span class="gb-arrow">${ico('arrowUpRight', 14)}</span>
-        </button>
-        <button class="gb-item" data-action="goto-campus-live-section" data-section="life">
-          <div>
-            <div class="gb-title">一卡通余额</div>
-            <div class="gb-sub">${cardSub}</div>
-          </div>
-          <span class="gb-arrow">${ico('arrowUpRight', 14)}</span>
-        </button>
-        <button class="gb-item" data-action="open-link" data-url="https://1.tongji.edu.cn">
-          <div>
-            <div class="gb-title">1系统教务</div>
-            <div class="gb-sub">${eduSub}</div>
-          </div>
-          <span class="gb-arrow">${ico('arrowUpRight', 14)}</span>
-        </button>
-        <button class="gb-item" data-action="goto-campus-live-section" data-section="canvas">
-          <div>
-            <div class="gb-title">Canvas 同步</div>
-            <div class="gb-sub">${canvasSub}</div>
-          </div>
-          <span class="gb-arrow">${ico('arrowUpRight', 14)}</span>
-        </button>
-      </section>
+      <!-- 顶部可自定义毛玻璃快捷条（方案 A：无边框大字号数值，已去除底部重复统计条） -->
+      ${(() => {
+        const defaultCards: TodayCardConfig[] = [
+          { id: 'seats', kind: 'builtin' },
+          { id: 'card', kind: 'builtin' },
+          { id: 'edu', kind: 'builtin' },
+          { id: 'canvas', kind: 'builtin' },
+        ];
+        const activeCards = state.uiPrefs?.todayCards?.length ? state.uiPrefs.todayCards : defaultCards;
+        const builtinPool: { id: string; title: string; val: string; sub: string; attrs: string }[] = [
+          {
+            id: 'seats',
+            title: '图书馆空位',
+            val: cp.seats ? `${cp.seats.free}/${cp.seats.seats}` : '待查询',
+            sub: cp.seats ? `${esc(cp.seats.campus)}校区 · 实时余量` : '点击进入空位查询',
+            attrs: `data-action="goto-campus-live-section" data-section="life" data-focus="seats"`,
+          },
+          {
+            id: 'card',
+            title: '一卡通余额',
+            val: cp.card?.total != null ? `¥${cp.card.total}` : '待查询',
+            sub: '校园消费与流水',
+            attrs: `data-action="goto-campus-live-section" data-section="life" data-focus="card"`,
+          },
+          {
+            id: 'edu',
+            title: '1系统教务',
+            val: cp.todayLessons.length > 0 ? `今日 ${cp.todayLessons.length} 节` : '今日无课',
+            sub: weekTag ? `${esc(weekTag)} · 课表与公告` : '课表、成绩与选课',
+            attrs: `data-action="goto-campus-live-section" data-section="timetable"`,
+          },
+          {
+            id: 'canvas',
+            title: 'Canvas 同步',
+            val: cp.courses.length > 0 ? `${cp.courses.length} 课 · ${cp.upcoming.length} 作业` : '同步课件',
+            sub: '增量更新本地课程目录',
+            attrs: `data-action="goto-campus-live-section" data-section="canvas"`,
+          },
+          {
+            id: 'loans',
+            title: '在借图书',
+            val: `${cp.loans.length} 册`,
+            sub: '馆藏检索与借阅管理',
+            attrs: `data-action="goto-campus-live-section" data-section="library"`,
+          },
+          {
+            id: 'courses',
+            title: '本地归档课程',
+            val: `${courseUnits.length} 门`,
+            sub: `共 ${totalCourseFiles} 份课程文件`,
+            attrs: `data-action="tab" data-tab="files"`,
+          },
+          {
+            id: 'inbox',
+            title: '00 收件箱',
+            val: `${inboxCnt} 项`,
+            sub: inboxCnt > 0 ? '待确认归类整理' : '收件箱已清空',
+            attrs: `data-action="tab" data-tab="maintenance"`,
+          },
+        ];
+        const builtinMap = new Map(builtinPool.map((x) => [x.id, x]));
+        const cols = Math.min(4, Math.max(1, activeCards.length));
+
+        const cardItemsHtml = activeCards
+          .map((cfg) => {
+            if (cfg.kind === 'url' && cfg.url) {
+              return `
+                <button class="gb-item" data-action="open-link" data-url="${esc(cfg.url)}" data-tip="${esc(cfg.url)}">
+                  <div class="gb-top">
+                    <span class="gb-title">${esc(cfg.title || '快捷入口')}</span>
+                    <span class="gb-arrow">${ico('arrowUpRight', 13)}</span>
+                  </div>
+                  <div class="gb-val" style="font-size:16.5px">${esc(cfg.title || '快捷入口')}</div>
+                  <div class="gb-sub">${esc(cfg.sub || cfg.url)}</div>
+                </button>
+              `;
+            }
+            const m = builtinMap.get(cfg.id);
+            if (!m) return '';
+            return `
+              <button class="gb-item" ${m.attrs}>
+                <div class="gb-top">
+                  <span class="gb-title">${m.title}</span>
+                  <span class="gb-arrow">${ico('arrowUpRight', 13)}</span>
+                </div>
+                <div class="gb-val num">${m.val}</div>
+                <div class="gb-sub">${m.sub}</div>
+              </button>
+            `;
+          })
+          .join('');
+
+        const editorHtml = showTodayCardEditor
+          ? `<div class="surface-soft stack-sm" style="padding:14px 16px">
+               <div class="muted" style="font-weight:600">勾选要在顶部显示的实时指标卡片（可增删）：</div>
+               <div class="row" style="gap:8px;flex-wrap:wrap">
+                 ${builtinPool
+                   .map((b) => {
+                     const on = activeCards.some((c) => c.kind === 'builtin' && c.id === b.id);
+                     return `<button type="button" class="route-pill ${on ? 'active' : ''}" data-action="toggle-today-card" data-card-id="${esc(b.id)}">${on ? '✓ ' : '+ '}${b.title}</button>`;
+                   })
+                   .join('')}
+               </div>
+               ${
+                 activeCards.some((c) => c.kind === 'url')
+                   ? `<div class="row" style="gap:6px;flex-wrap:wrap;padding-top:4px">
+                        ${activeCards
+                          .filter((c) => c.kind === 'url')
+                          .map(
+                            (c) =>
+                              `<button type="button" class="route-pill active" data-action="remove-today-url-card" data-card-id="${esc(c.id)}" data-tip="点击移除此自定义卡片">${esc(c.title || '网址')} ×</button>`,
+                          )
+                          .join('')}
+                      </div>`
+                   : ''
+               }
+               <div class="row" style="gap:8px;padding-top:6px;border-top:1px solid var(--border-hairline)">
+                 <input class="input" id="custom-card-title" style="width:140px;height:30px" placeholder="自定义名称" value="${esc(customCardTitle)}" />
+                 <input class="input" id="custom-card-url" style="flex:1;min-width:160px;height:30px" placeholder="https:// 网址链接" value="${esc(customCardUrl)}" />
+                 <button type="button" class="btn btn-sm btn-primary" data-action="add-today-url-card" ${busy ? 'disabled' : ''}>添加网址卡</button>
+               </div>
+             </div>`
+          : '';
+
+        return `
+          <section class="stack-sm">
+            <div class="between" style="padding:0 2px">
+              <span class="muted">核心指标与快捷卡片</span>
+              <button class="text-link" data-action="toggle-today-card-editor">${showTodayCardEditor ? '完成自定义' : '自定义卡片'}</button>
+            </div>
+            ${editorHtml}
+            <div class="glass-bar" style="--gb-cols:${cols}" data-spotlight="1" aria-label="高频功能快捷入口">
+              ${cardItemsHtml}
+            </div>
+          </section>
+        `;
+      })()}
 
       <!-- 无边框双栏编辑流 -->
       <section class="editorial-grid">
@@ -2307,26 +2603,6 @@ function renderTodayTab(): string {
         </div>
       </section>
 
-      <!-- 开放式底部校园数据条（无外框，点击直达对应查询） -->
-      <section class="status-band reveal-pending" data-reveal-key="today-status-band" aria-label="校园状态与归档概览">
-        <button class="stat-pair" data-action="goto-campus-live-section" data-section="library" data-tip="查看在借书目与馆藏检索">
-          <span class="stat-k">在借图书</span>
-          <span class="stat-v num">${cp.loans.length} 册</span>
-        </button>
-        <button class="stat-pair" data-action="quick-seats" ${busy ? 'disabled' : ''} data-tip="点击立即查询${esc(seatCampus)}校区空位">
-          <span class="stat-k">图书馆空位</span>
-          <span class="stat-v num ${cp.seats ? '' : 'muted'}">${cp.seats ? `${cp.seats.free}/${cp.seats.seats}` : '待查询'}</span>
-        </button>
-        <button class="stat-pair" data-action="query-card" ${busy ? 'disabled' : ''} data-tip="点击立即查询一卡通余额">
-          <span class="stat-k">一卡通余额</span>
-          <span class="stat-v num ${cp.card?.total != null ? '' : 'muted'}">${cp.card?.total != null ? `¥${cp.card.total}` : '待查询'}</span>
-        </button>
-        <button class="stat-pair" data-action="tab" data-tab="files" data-tip="进入本地文件管家">
-          <span class="stat-k">本地归档课程</span>
-          <span class="stat-v num">${courseUnits.length} 门 / ${totalCourseFiles} 文件</span>
-        </button>
-      </section>
-
       ${
         pinned.length > 0
           ? `<div class="pin-strip">
@@ -2380,117 +2656,90 @@ function renderLinkCard(item: LinkItem): string {
   `;
 }
 
-function pickFeaturedPortalLinks(cp: CampusState): LinkItem[] {
-  const lv = cp.links;
-  const seen = new Set<string>();
-  const picked: LinkItem[] = [];
-
-  const pushUnique = (item: LinkItem) => {
-    if (!item?.url || seen.has(item.url) || picked.length >= 4) return;
-    seen.add(item.url);
-    picked.push(item);
-  };
-
-  for (const it of lv.pinned || []) {
-    pushUnique(it);
-  }
-
-  if (picked.length < 4) {
-    const allItems = lv.categories.flatMap((c) => c.items);
-    const preferredPatterns = [/1\.tongji\.edu\.cn/i, /canvas\.tongji\.edu\.cn/i, /(lib|webpac)\.tongji\.edu\.cn/i, /iam\.tongji\.edu\.cn/i];
-    for (const re of preferredPatterns) {
-      const match = allItems.find((it) => re.test(it.url) && !seen.has(it.url));
-      if (match) pushUnique(match);
-    }
-    for (const it of allItems) {
-      if (picked.length >= 4) break;
-      pushUnique(it);
-    }
-  }
-  return picked;
+interface LiveToolMeta {
+  section: LiveSection;
+  focus?: 'seats' | 'card';
+  label: string;
+  webUrl: string;
 }
 
-function renderFeaturedTile(item: LinkItem, authed: boolean): string {
-  const targetUrl = item.openUrl || item.url;
-  const isAuthEntry = /iam\.tongji\.edu\.cn/i.test(item.url);
-  let tagText = item.pinned ? '常用' : '精选';
-  let tagCls = 'blue';
-  if (isAuthEntry) {
-    tagText = authed ? '已连接' : '统一认证';
-    tagCls = authed ? 'green' : 'amber';
-  } else if (item.thirdParty) {
-    tagText = '第三方';
-    tagCls = 'amber';
-  } else if (item.intranet) {
-    tagText = '内网/VPN';
-    tagCls = '';
-  } else if (/lib|webpac/i.test(item.url)) {
-    tagText = '检索';
-  }
-
-  return `
-    <div class="f-tile">
-      <div class="between" style="flex-wrap:nowrap;gap:8px">
-        <span class="badge ${tagCls}">${tagText}</span>
-        <div class="row" style="gap:2px;flex-wrap:nowrap">
-          <div class="dir-hover-acts">
-            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶到常用快捷栏'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
-              ${item.pinned ? ico('starFilled', 13) : ico('star', 13)}
-            </button>
-            <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
-              ${ico('edit', 13)}
-            </button>
-            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
-              ${ico('x', 13)}
-            </button>
-          </div>
-          <span class="dir-arrow">${ico('arrowUpRight', 13)}</span>
-        </div>
-      </div>
-      <button class="f-tile-main" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="${esc(item.url)}">
-        <div>
-          <div class="f-title">${esc(item.name)}</div>
-          <div class="ed-sub" style="margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.description || item.url)}</div>
-        </div>
-      </button>
-    </div>
-  `;
+function getLiveToolMeta(url: string): LiveToolMeta | null {
+  const u = (url || '').toLowerCase();
+  if (/canvas\.tongji\.edu\.cn/.test(u)) return { section: 'canvas', label: '同步课件', webUrl: 'https://canvas.tongji.edu.cn' };
+  if (/^https?:\/\/1\.tongji\.edu\.cn/.test(u)) return { section: 'timetable', label: '课表/公告', webUrl: 'https://1.tongji.edu.cn' };
+  if (/lib\.tongji\.edu\.cn/.test(u)) return { section: 'library', label: '馆藏检索', webUrl: 'https://www.lib.tongji.edu.cn' };
+  if (/space\.tongji\.edu\.cn/.test(u)) return { section: 'life', focus: 'seats', label: '查空位', webUrl: 'https://space.tongji.edu.cn/h5/#/home' };
+  if (/yikatong\.tongji\.edu\.cn/.test(u)) return { section: 'life', focus: 'card', label: '查余额', webUrl: 'https://yikatong.tongji.edu.cn/' };
+  return null;
 }
 
-function renderDirLinkRow(item: LinkItem): string {
+function renderSiteGlyph(item: LinkItem): string {
+  if (item.favicon) {
+    return `<img class="chrome-fav-img" src="${esc(item.favicon)}" alt="" />`;
+  }
+  const u = (item.url || '').toLowerCase();
+  if (/canvas\.tongji\.edu\.cn/.test(u)) {
+    return `<svg viewBox="0 0 24 24" width="22" height="22" fill="#e13f2b" aria-hidden="true"><circle cx="12" cy="4.2" r="2.1"/><circle cx="12" cy="19.8" r="2.1"/><circle cx="4.2" cy="12" r="2.1"/><circle cx="19.8" cy="12" r="2.1"/><circle cx="6.5" cy="6.5" r="1.8"/><circle cx="17.5" cy="6.5" r="1.8"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/></svg>`;
+  }
+  if (/tongji\.edu\.cn/.test(u) && /1\.tongji|iam\.tongji|myportal\.tongji/.test(u)) {
+    return tongjiEmblemSvg(24);
+  }
+  if (/lib\.tongji|cnki|wanfang|scholar|webofscience/.test(u)) {
+    return `<span style="color:var(--accent)">${ico('book', 20)}</span>`;
+  }
+  if (/yikatong|paycwc/.test(u)) {
+    return `<span style="color:var(--amber)">${ico('creditCard', 20)}</span>`;
+  }
+  const ch = (item.name || '?').trim().slice(0, 2);
+  const color = item.thirdParty ? 'var(--amber)' : 'var(--accent)';
+  return `<span style="font-size:${ch.length > 1 ? '12.5px' : '15px'};font-weight:600;color:${color}">${esc(ch)}</span>`;
+}
+
+function renderChromeShortcutTile(item: LinkItem): string {
   const targetUrl = item.openUrl || item.url;
+  const live = getLiveToolMeta(item.url);
+  const mainAction = live
+    ? `data-action="goto-live-sec" data-section="${live.section}"${live.focus ? ` data-focus="${live.focus}"` : ''}`
+    : `data-action="open-link" data-url="${esc(targetUrl)}"`;
+  const tip = live
+    ? `${item.description || item.name}（点击进入${live.label}实时工具，右上角可直开网页）`
+    : item.description
+      ? `${item.description} (${item.url})`
+      : item.url;
+
   return `
-    <div class="dir-link-wrap">
-      <div class="dir-link">
-        <button class="dir-link-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="${esc(item.description ? `${item.description} (${item.url})` : item.url)}">
-          <span class="dir-link-name">${esc(item.name)}</span>
-          ${item.intranet ? `<span class="badge" style="font-size:10.5px;padding:1px 6px">内网</span>` : ''}
-          ${item.thirdParty ? `<span class="badge amber" style="font-size:10.5px;padding:1px 6px">第三方</span>` : ''}
+    <div class="chrome-tile">
+      <div class="chrome-acts">
+        ${
+          live
+            ? `<button class="icon-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="在浏览器打开原网页" aria-label="打开网页">${ico('arrowUpRight', 12)}</button>`
+            : ''
+        }
+        <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶到常用'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
+          ${item.pinned ? ico('starFilled', 12) : ico('star', 12)}
         </button>
-        <div class="row" style="gap:2px;flex-wrap:nowrap;flex-shrink:0">
-          <div class="dir-hover-acts">
-            <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
-              ${item.pinned ? ico('starFilled', 13) : ico('star', 13)}
-            </button>
-            <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
-              ${ico('edit', 13)}
-            </button>
-            <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
-              ${ico('x', 13)}
-            </button>
-          </div>
-          <span class="dir-arrow">${ico('arrowUpRight', 13)}</span>
-        </div>
+        <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
+          ${ico('edit', 12)}
+        </button>
+        <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
+          ${ico('x', 12)}
+        </button>
       </div>
+      <button class="chrome-tile-main" ${mainAction} data-tip="${esc(tip)}">
+        <div class="chrome-icon-wrap">
+          <div class="chrome-circle">${renderSiteGlyph(item)}</div>
+          ${live ? `<span class="chrome-live-dot" aria-hidden="true"></span>` : ''}
+        </div>
+        <span class="chrome-name">${esc(item.name)}</span>
+        ${live ? `<span class="chrome-live-tag">${live.label}</span>` : ''}
+      </button>
     </div>
   `;
 }
 
 function renderCampusLinksSubView(cp: CampusState): string {
   const lv = cp.links;
-  const authed = !!(cp.auth?.loggedIn || cp.auth?.hasLocalSession);
   const q = linkSearch.trim().toLowerCase();
-  const featured = pickFeaturedPortalLinks(cp);
 
   if (q) {
     const matched: LinkItem[] = [];
@@ -2511,50 +2760,60 @@ function renderCampusLinksSubView(cp: CampusState): string {
         ${
           matched.length === 0
             ? `<div class="muted" style="padding:14px 0">没有匹配「${esc(linkSearch)}」的网址，可点击右上角「添加网址」加入个人书签</div>`
-            : `<div class="links-grid">
-                 ${matched
-                   .map((it) => renderLinkCard({ ...it, description: `${it.groupTitle || ''} · ${it.description || it.url}` }))
-                   .join('')}
+            : `<div class="chrome-grid" style="padding-top:6px">
+                 ${matched.map(renderChromeShortcutTile).join('')}
                </div>`
         }
       </section>
     `;
   }
 
+  const pinnedItems = lv.pinned || [];
+  const pinnedUrls = new Set(pinnedItems.map((it) => it.url));
+
   return `
     <div class="stack-lg ${manageLinksMode ? 'dir-managing' : ''}">
-      ${
-        featured.length > 0
-          ? `<section class="featured-grid" data-spotlight="1" aria-label="精选高频入口">
-               ${featured.map((it) => renderFeaturedTile(it, authed)).join('')}
-             </section>`
-          : ''
-      }
+      <section class="stack-sm">
+        <div class="ed-head">
+          <div class="row" style="gap:10px">
+            <h2 class="ed-h2">置顶常用</h2>
+            <span class="muted num">${pinnedItems.length} 项 · 下方分类不重复显示</span>
+          </div>
+          <span class="muted">带蓝点图标可直接进入实时查询</span>
+        </div>
+        ${
+          pinnedItems.length > 0
+            ? `<div class="chrome-grid">
+                 ${pinnedItems.map(renderChromeShortcutTile).join('')}
+               </div>`
+            : `<div class="surface-soft muted" style="padding:14px 16px">暂未置顶网址，悬停下方任意图标点击星标即可置顶到此处</div>`
+        }
+      </section>
 
-      <section class="dir-cols" aria-label="全部分类网站索引">
+      <section class="stack-lg" aria-label="全部分类网站索引">
         ${lv.categories
-          .map(
-            (cat, idx) => `
-              <div class="dir-cat-block reveal-pending" id="dir-cat-${esc(cat.id)}" data-dir-cat="${esc(cat.id)}" data-reveal-key="dir-${esc(cat.id)}" style="--reveal-delay:${Math.min(idx * 45, 225)}ms">
+          .map((cat, idx) => {
+            const unpinned = cat.items.filter((it) => !pinnedUrls.has(it.url));
+            if (unpinned.length === 0 && !cat.id.startsWith('cat_')) return '';
+            return `
+              <div class="reveal-pending" id="dir-cat-${esc(cat.id)}" data-dir-cat="${esc(cat.id)}" data-reveal-key="dir-${esc(cat.id)}" style="--reveal-delay:${Math.min(idx * 35, 175)}ms">
                 <div class="dir-head">
-                  <span>${esc(cat.title)} · <span class="num">${cat.items.length}</span></span>
-                  ${cat.thirdParty ? `<span style="color:var(--amber);font-weight:500">勿输统一密码</span>` : ''}
+                  <span>${esc(cat.title)} <span class="muted num" style="font-weight:400">· ${unpinned.length}</span></span>
+                  ${cat.thirdParty ? `<span style="color:var(--amber);font-size:12.5px;font-weight:500">第三方站点 · 勿输统一密码</span>` : ''}
                 </div>
-                <div>
-                  ${
-                    cat.items.length > 0
-                      ? cat.items.map(renderDirLinkRow).join('')
-                      : `<div class="muted" style="padding:10px 0;font-size:12px">暂无网址，可在添加或编辑网址时归入此分类</div>`
-                  }
-                </div>
+                ${
+                  unpinned.length > 0
+                    ? `<div class="chrome-grid">${unpinned.map(renderChromeShortcutTile).join('')}</div>`
+                    : `<div class="muted" style="padding:10px 0">暂无未置顶网址，可在添加或编辑网址时归入此分类</div>`
+                }
               </div>
-            `,
-          )
+            `;
+          })
           .join('')}
       </section>
 
       <div class="muted" style="text-align:center;padding-top:4px">
-        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 悬停条目或点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可置顶、编辑与删除
+        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 悬停图标或点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可置顶、编辑与删除
       </div>
     </div>
   `;
@@ -2892,37 +3151,44 @@ function renderCampusTab(): string {
   const lv = cp.links;
   const isLive = campusSubView === 'live';
 
+  const liveWebUrls: Record<LiveSection, { title: string; url: string }> = {
+    canvas: { title: 'Canvas 课程同步', url: 'https://canvas.tongji.edu.cn' },
+    timetable: { title: '1系统 · 课表与公告', url: 'https://1.tongji.edu.cn' },
+    library: { title: '图书馆 · 馆藏与借阅', url: 'https://www.lib.tongji.edu.cn' },
+    life:
+      activeLifeFocus === 'card'
+        ? { title: '一卡通与空间座位', url: 'https://yikatong.tongji.edu.cn/' }
+        : { title: '空间座位与一卡通', url: 'https://space.tongji.edu.cn/h5/#/home' },
+  };
+  const curLive = liveWebUrls[activeLiveSection] || liveWebUrls.canvas;
+
   return `
     <div class="stack-lg">
       <div class="portal-top">
-        <div class="svc-links">
-          ${
-            isLive
-              ? `<button class="text-link" data-action="campus-subview" data-sub="links">← 网址门户 (<span class="num">${lv.totalCount}</span>)</button>
-                 <span class="muted">·</span>`
-              : `<span class="svc-label">实时工具</span>`
-          }
-          <button class="svc-link ${isLive && activeLiveSection === 'canvas' ? 'active' : ''}" data-action="goto-live-sec" data-section="canvas">Canvas 同步</button>
-          <button class="svc-link ${isLive && activeLiveSection === 'timetable' ? 'active' : ''}" data-action="goto-live-sec" data-section="timetable">课表与公告</button>
-          <button class="svc-link ${isLive && activeLiveSection === 'library' ? 'active' : ''}" data-action="goto-live-sec" data-section="library">图书馆检索</button>
-          <button class="svc-link ${isLive && activeLiveSection === 'life' && activeLifeFocus === 'seats' ? 'active' : ''}" data-action="goto-live-sec" data-section="life" data-focus="seats">空位查询</button>
-          <button class="svc-link ${isLive && activeLiveSection === 'life' && activeLifeFocus === 'card' ? 'active' : ''}" data-action="goto-live-sec" data-section="life" data-focus="card">一卡通余额</button>
-        </div>
-
-        <div class="row" style="gap:10px">
-          ${
-            !isLive
-              ? `<input class="search-pill" id="campus-search" placeholder="快速过滤 ${lv.totalCount} 项…" value="${esc(linkSearch)}" />
+        ${
+          isLive
+            ? `<div class="row" style="gap:10px">
+                 <button class="text-link" data-action="campus-subview" data-sub="links">← 返回校园 (<span class="num">${lv.totalCount}</span>)</button>
+                 <span class="muted">·</span>
+                 <span style="font-size:14px;font-weight:600;color:var(--text-primary)">${curLive.title}</span>
+               </div>
+               <button class="text-link" data-action="open-link" data-url="${curLive.url}">
+                 <span>打开原网页</span>
+                 ${ico('arrowUpRight', 13)}
+               </button>`
+            : `<div class="row" style="gap:8px;flex:1;min-width:180px">
+                 <input class="search-pill" id="campus-search" placeholder="快速过滤 ${lv.totalCount} 个校园网址…" value="${esc(linkSearch)}" />
                  ${linkSearch ? `<button class="text-link" data-action="clear-link-search">清空</button>` : ''}
+               </div>
+               <div class="row" style="gap:12px">
                  <button class="text-link" data-action="open-cat-manager">管理分类</button>
                  <button class="text-link" data-action="toggle-manage-links">${manageLinksMode ? '完成' : '管理'}</button>
                  <button class="pill-btn primary" data-action="toggle-bm-form">
                    ${ico('plus', 13)}
                    <span>添加网址</span>
-                 </button>`
-              : ''
-          }
-        </div>
+                 </button>
+               </div>`
+        }
       </div>
 
       ${isLive ? renderCampusLiveSubView(cp) : renderCampusLinksSubView(cp)}
@@ -2942,20 +3208,31 @@ function renderFilesTab(): string {
     '50 校园与个人 Campus': '50 校园与个人 Campus',
   };
 
+  const unitQ = filesUnitSearch.trim().toLowerCase();
+  const filteredUnits = unitQ
+    ? state.units.filter((u) => u.name.toLowerCase().includes(unitQ) || u.group.toLowerCase().includes(unitQ) || u.id.toLowerCase().includes(unitQ))
+    : state.units;
+
   let sidebarHtml = `
     <div class="between" style="margin-bottom:8px">
-      <span style="font-size:12px;font-weight:600;color:var(--text-muted)">目录导航</span>
+      <span style="font-size:13px;font-weight:600;color:var(--text-muted)">目录导航</span>
       <button class="text-link" data-action="toggle-new">
         ${ico('plus', 13)}
         <span>新建</span>
       </button>
     </div>
+    <div class="files-search-wrap">
+      <input class="files-search-input" id="files-unit-search" placeholder="搜索课程 / 竞赛 / 科研…" value="${esc(filesUnitSearch)}" />
+      ${filesUnitSearch ? `<button class="files-search-clear" type="button" data-action="clear-files-search" aria-label="清空搜索">${ico('x', 12)}</button>` : ''}
+    </div>
   `;
 
   sidebarHtml += `<div class="unit-list" data-scroll-key="files-unit-list">`;
+  let renderedGroupCount = 0;
   for (const g of groups) {
-    const items = state.units.filter((u) => u.group === g);
+    const items = filteredUnits.filter((u) => u.group === g);
     if (!items.length) continue;
+    renderedGroupCount += 1;
     sidebarHtml += `<div class="group-title">${g === '30 竞赛 Competitions' ? '30 竞赛 Competitions' : groupLabels[g]}</div>`;
     for (const u of items) {
       const active = u.id === state.selectedUnit ? 'active' : '';
@@ -2967,6 +3244,9 @@ function renderFilesTab(): string {
       `;
     }
   }
+  if (renderedGroupCount === 0) {
+    sidebarHtml += `<div class="muted" style="padding:14px 6px;text-align:center">未找到匹配「${esc(filesUnitSearch)}」的目录</div>`;
+  }
   sidebarHtml += `</div>`;
 
   const d = state.detail;
@@ -2977,7 +3257,9 @@ function renderFilesTab(): string {
     const canMsg = !!app.getHostCapabilities()?.message;
     const isGitUnit = d.id.startsWith('30 竞赛 Competitions/') || d.id === '40 科研 Research' || d.id.startsWith('40 科研 Research/');
     const canPackNb = d.hasFourLayers || d.id.startsWith('20 书库与自学 Library/');
-    const matchedCanvas = (state.campus?.courses || []).find((c) => c.linkedUnit === d.id);
+    const matchedCanvas = (state.campus?.courses || []).find(
+      (c) => c.linkedUnit === d.id || (c.linkedUnits || []).includes(d.id),
+    );
 
     const orderedLayers = ['01 资料 Sources', '02 工作区 Workspace', '03 成品 Deliverables', '_build'].filter(
       (l) => l in d.layerFiles,
@@ -3697,6 +3979,12 @@ function handleInputEvent(ev: Event) {
   else if (el.id === 'wf-add-desc') wfAddDesc = (el as HTMLInputElement).value;
   else if (el.id === 'wf-add-text') wfAddText = (el as HTMLTextAreaElement).value;
   else if (el.id === 'wf-add-url') wfAddUrl = (el as HTMLInputElement).value;
+  else if (el.id === 'custom-card-title') customCardTitle = (el as HTMLInputElement).value;
+  else if (el.id === 'custom-card-url') customCardUrl = (el as HTMLInputElement).value;
+  else if (el.id === 'files-unit-search') {
+    filesUnitSearch = (el as HTMLInputElement).value;
+    render();
+  }
 }
 
 root.addEventListener('input', handleInputEvent);
@@ -3739,6 +4027,7 @@ function handleChangeEvent(ev: Event) {
   if (syncUnit) {
     if (el.checked) syncSelectedUnits.add(syncUnit);
     else syncSelectedUnits.delete(syncUnit);
+    if (syncPreview) applySmartSyncRoutes();
     renderOverlay(false);
     return;
   }
@@ -3752,6 +4041,75 @@ function handleChangeEvent(ev: Event) {
 
 root.addEventListener('change', handleChangeEvent);
 overlayRoot.addEventListener('change', handleChangeEvent);
+
+function getActiveSyncTargets(): string[] {
+  const rels = Array.from(syncSelectedUnits);
+  if (syncNewFolderName.trim()) {
+    const nf = `10 课程 Courses/${syncNewFolderName.trim()}`;
+    if (!rels.includes(nf)) rels.push(nf);
+  }
+  return rels;
+}
+
+function smartMatchFoldersForItem(name: string, targetRels: string[]): string[] {
+  if (targetRels.length <= 1) return [...targetRels];
+  const lower = (name || '').toLowerCase();
+  const matched: string[] = [];
+  for (const rel of targetRels) {
+    const short = rel.replace(/^10 课程 Courses\//, '').toLowerCase();
+    if (
+      (short && lower.includes(short)) ||
+      (short === '力学' && /力学|刚体|质点|运动学|牛顿|动量|角动量|振动|波动/.test(lower)) ||
+      (short === '热学' && /热学|热力学|气体|分子|熵|卡诺|理想气体|温度/.test(lower))
+    ) {
+      matched.push(rel);
+    }
+  }
+  return matched.length > 0 ? matched : [...targetRels];
+}
+
+function applySmartSyncRoutes() {
+  if (!syncPreview) return;
+  const targets = getActiveSyncTargets();
+  const nextFiles: Record<string, string[]> = {};
+  for (const f of syncPreview.newFiles) {
+    nextFiles[f.id] = smartMatchFoldersForItem(`${f.name} ${f.moduleName || ''}`, targets).filter(
+      (r) => !f.existingIn.includes(r),
+    );
+  }
+  const nextAsgs: Record<string, string[]> = {};
+  for (const a of syncPreview.newAssignments) {
+    nextAsgs[a.id] = smartMatchFoldersForItem(a.title, targets).filter((r) => !a.existingIn.includes(r));
+  }
+  syncFileRoutes = nextFiles;
+  syncAsgRoutes = nextAsgs;
+}
+
+async function loadCanvasSyncPreview(courseId: string, targetRels: string[]) {
+  syncPreviewLoading = true;
+  syncPreview = null;
+  syncFileRoutes = {};
+  syncAsgRoutes = {};
+  renderOverlay(false);
+  try {
+    const res = await app.callServerTool(
+      { name: 'app_canvas_preview_sync', arguments: { courseId, targetUnitRels: targetRels } },
+      { timeout: 45000 },
+    );
+    const sc = (res as any)?.structuredContent;
+    if (sc?.preview && activeOverlay?.type === 'modal-canvas-sync' && syncModalCourseId === courseId) {
+      syncPreview = sc.preview as CanvasSyncPreview;
+      applySmartSyncRoutes();
+    }
+  } catch {
+    // fallback silently to standard sync without preview
+  } finally {
+    syncPreviewLoading = false;
+    if (activeOverlay?.type === 'modal-canvas-sync' && syncModalCourseId === courseId) {
+      renderOverlay(false);
+    }
+  }
+}
 
 async function handleAction(btn: HTMLElement) {
   const action = btn.dataset.action;
@@ -4061,6 +4419,78 @@ async function handleAction(btn: HTMLElement) {
   } else if (action === 'filter-weekday') {
     timetableWeekdayFilter = Number(btn.dataset.day || 0);
     render();
+  } else if (action === 'toggle-today-card-editor') {
+    showTodayCardEditor = !showTodayCardEditor;
+    render();
+  } else if (action === 'toggle-today-card') {
+    const cid = btn.dataset.cardId || '';
+    if (!cid) return;
+    const cur: TodayCardConfig[] = state.uiPrefs?.todayCards?.length
+      ? [...state.uiPrefs.todayCards]
+      : [
+          { id: 'seats', kind: 'builtin' },
+          { id: 'card', kind: 'builtin' },
+          { id: 'edu', kind: 'builtin' },
+          { id: 'canvas', kind: 'builtin' },
+        ];
+    const exists = cur.some((c) => c.kind === 'builtin' && c.id === cid);
+    let next: TodayCardConfig[];
+    if (exists) {
+      if (cur.length <= 1) {
+        showToast('至少保留 1 张快捷卡片', true);
+        return;
+      }
+      next = cur.filter((c) => !(c.kind === 'builtin' && c.id === cid));
+    } else {
+      next = [...cur, { id: cid, kind: 'builtin' }];
+    }
+    const res = await callTool('app_save_today_cards', { cards: next });
+    if (res?.uiPrefs) {
+      state.uiPrefs = res.uiPrefs;
+      render();
+    }
+  } else if (action === 'add-today-url-card') {
+    if (!customCardTitle.trim() || !/^https?:\/\/.+/i.test(customCardUrl.trim())) {
+      showToast('请输入名称与 http(s):// 网址', true);
+      return;
+    }
+    const cur: TodayCardConfig[] = state.uiPrefs?.todayCards?.length
+      ? [...state.uiPrefs.todayCards]
+      : [
+          { id: 'seats', kind: 'builtin' },
+          { id: 'card', kind: 'builtin' },
+          { id: 'edu', kind: 'builtin' },
+          { id: 'canvas', kind: 'builtin' },
+        ];
+    const next: TodayCardConfig[] = [
+      ...cur,
+      { id: `url_${Date.now()}`, kind: 'url', title: customCardTitle.trim(), url: customCardUrl.trim(), sub: customCardSub.trim() },
+    ];
+    const res = await callTool('app_save_today_cards', { cards: next });
+    if (res?.uiPrefs) {
+      state.uiPrefs = res.uiPrefs;
+      customCardTitle = '';
+      customCardUrl = '';
+      customCardSub = '';
+      render();
+      showToast('已添加自定义快捷卡片');
+    }
+  } else if (action === 'remove-today-url-card') {
+    const cid = btn.dataset.cardId || '';
+    const cur = state.uiPrefs?.todayCards || [];
+    if (cur.length <= 1) {
+      showToast('至少保留 1 张快捷卡片', true);
+      return;
+    }
+    const next = cur.filter((c) => c.id !== cid);
+    const res = await callTool('app_save_today_cards', { cards: next });
+    if (res?.uiPrefs) {
+      state.uiPrefs = res.uiPrefs;
+      render();
+    }
+  } else if (action === 'clear-files-search') {
+    filesUnitSearch = '';
+    render();
   } else if (action === 'open-canvas-sync' || action === 'open-canvas-links') {
     const courseId = btn.dataset.courseId || '';
     const courseName = btn.dataset.courseName || '';
@@ -4073,7 +4503,41 @@ async function handleAction(btn: HTMLElement) {
     syncModalStayTab = btn.dataset.stay || state.tab;
     syncSelectedUnits = new Set(linked);
     syncNewFolderName = '';
+    syncPreview = null;
+    syncPreviewLoading = false;
+    syncFileRoutes = {};
+    syncAsgRoutes = {};
     openOverlay({ type: 'modal-canvas-sync' });
+    if (syncModalMode === 'sync') {
+      void loadCanvasSyncPreview(courseId, linked);
+    }
+  } else if (action === 'toggle-file-route') {
+    const fid = btn.dataset.fid || '';
+    const target = btn.dataset.target || '';
+    if (!fid || !target) return;
+    const cur = new Set(syncFileRoutes[fid] || []);
+    if (cur.has(target)) cur.delete(target);
+    else cur.add(target);
+    syncFileRoutes[fid] = Array.from(cur);
+    renderOverlay(false);
+  } else if (action === 'toggle-asg-route') {
+    const aid = btn.dataset.aid || '';
+    const target = btn.dataset.target || '';
+    if (!aid || !target) return;
+    const cur = new Set(syncAsgRoutes[aid] || []);
+    if (cur.has(target)) cur.delete(target);
+    else cur.add(target);
+    syncAsgRoutes[aid] = Array.from(cur);
+    renderOverlay(false);
+  } else if (action === 'sync-batch-route') {
+    const target = btn.dataset.target || '';
+    if (!target || !syncPreview) return;
+    for (const f of syncPreview.newFiles) syncFileRoutes[f.id] = [target];
+    for (const a of syncPreview.newAssignments) syncAsgRoutes[a.id] = [target];
+    renderOverlay(false);
+  } else if (action === 'sync-smart-route') {
+    applySmartSyncRoutes();
+    renderOverlay(false);
   } else if (action === 'confirm-canvas-links') {
     const rels = Array.from(syncSelectedUnits);
     const newFolder = syncNewFolderName.trim();
@@ -4098,11 +4562,22 @@ async function handleAction(btn: HTMLElement) {
     const courseName = syncModalCourseName;
     const downloadFiles = syncModalDownload;
     const stayOnTab = syncModalStayTab;
+    const fileRoutes = syncPreview ? { ...syncFileRoutes } : undefined;
+    const assignmentRoutes = syncPreview ? { ...syncAsgRoutes } : undefined;
     closeOverlay();
     const res = await callTool(
       'app_canvas_sync_course',
-      { courseId, courseName, targetUnitRels: rels, newFolderName: newFolder, downloadFiles, stayOnTab },
-      downloadFiles ? `正在将「${courseName}」的作业与新课件同步至选定目录` : `正在将「${courseName}」的作业说明同步至选定目录`,
+      {
+        courseId,
+        courseName,
+        targetUnitRels: rels,
+        newFolderName: newFolder,
+        downloadFiles,
+        fileRoutes,
+        assignmentRoutes,
+        stayOnTab,
+      },
+      downloadFiles ? `正在按分配将「${courseName}」的新作业与课件同步至目标目录` : `正在按分配将「${courseName}」的作业说明同步至目标目录`,
     );
     if (res) {
       applyDashboard(res);

@@ -101,11 +101,14 @@ async function dispatch(command, args, log) {
 			return { days: number(args.days, 14), assignments: await canvas.upcoming(readSession(), number(args.days, 14)) };
 		case "canvas files":
 			return { files: await canvas.files(readSession(), args.course) };
-		case "canvas sync-files":
+		case "canvas sync-files": {
+			const rawIds = typeof args.ids === "string" ? args.ids.split(",").map((s) => s.trim()).filter(Boolean) : [];
 			return canvas.syncCourseFiles(readSession(), args.course, {
 				destDir: args.dest,
-				maxMb: number(args["max-mb"], 40)
+				maxMb: number(args["max-mb"], 40),
+				fileIds: rawIds.length > 0 ? rawIds : null
 			});
+		}
 		case "library search":
 			return library.search(readSession(), {
 				query: args.query,

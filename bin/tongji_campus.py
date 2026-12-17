@@ -6,6 +6,7 @@ All state, cookies, browser profile, cache, and custom bookmarks live strictly u
 """
 from __future__ import annotations
 
+import base64
 import concurrent.futures
 import datetime as dt
 import json
@@ -13,9 +14,12 @@ import os
 import pathlib
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from typing import Any
 
@@ -29,6 +33,22 @@ BOOKMARKS_FILE = DATA_DIR / "bookmarks.json"
 CAMPUS_CACHE_FILE = DATA_DIR / "campus_cache.json"
 COURSE_LINKS_FILE = DATA_DIR / "course_links.json"
 LOGIN_STATUS_FILE = DATA_DIR / "login_status.json"
+FAVICONS_FILE = DATA_DIR / "favicons.json"
+UI_PREFS_FILE = DATA_DIR / "ui_prefs.json"
+
+DEFAULT_TODAY_CARDS = [
+    {"id": "seats", "kind": "builtin"},
+    {"id": "card", "kind": "builtin"},
+    {"id": "edu", "kind": "builtin"},
+    {"id": "canvas", "kind": "builtin"},
+]
+
+SAFE_CANVAS_EXTS = {
+    ".pdf", ".ppt", ".pptx", ".doc", ".docx", ".xls", ".xlsx",
+    ".txt", ".md", ".csv", ".zip", ".rar", ".7z",
+    ".py", ".ipynb", ".c", ".cpp", ".h", ".java", ".m", ".tex",
+    ".png", ".jpg", ".jpeg", ".svg", ".mp3", ".wav", ".m4a",
+}
 
 DEFAULT_PINNED_URLS = [
     "https://canvas.tongji.edu.cn",
@@ -391,11 +411,182 @@ def _load_bookmarks_doc() -> dict[str, Any]:
     return new_doc
 
 
+def _url_host(url: str) -> str:
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _load_favicons_cache() -> dict[str, Any]:
+    doc = _read_json(FAVICONS_FILE, {})
+    return doc if isinstance(doc, dict) else {}
+
+
+def _detect_image_mime(data: bytes, header_ct: str = "") -> str:
+    if len(data) < 16 or len(data) > 96 * 1024:
+        return ""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"\x00\x00\x01\x00", b"\x00\x00\x02\x00")):
+        return "image/x-icon"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    head = data[:256].lstrip().lower()
+    if head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head):
+        return "image/svg+xml"
+    ct = (header_ct or "").split(";")[0].strip().lower()
+    if ct.startswith("image/"):
+        return ct
+    return ""
+
+
+def _fetch_single_favicon(url: str) -> tuple[str, str]:
+    host = _url_host(url)
+    if not host:
+        return "", ""
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme if parsed.scheme in ("http", "https") else "https"
+    origin = f"{scheme}://{parsed.netloc}"
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"}
+
+    def _try_get(target_url: str, timeout: float = 2.5) -> tuple[bytes, str]:
+        req = urllib.request.Request(target_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            ct = resp.headers.get("Content-Type", "")
+            raw = resp.read(100 * 1024)
+            return raw, ct
+
+    candidates = [f"{origin}/favicon.ico"]
+    # Try favicon.ico first
+    for cand in candidates:
+        try:
+            raw, ct = _try_get(cand, 2.5)
+            mime = _detect_image_mime(raw, ct)
+            if mime:
+                b64 = base64.b64encode(raw).decode("ascii")
+                return host, f"data:{mime};base64,{b64}"
+        except Exception:
+            pass
+
+    # Fallback: inspect HTML <link rel="...icon..."> on root page
+    try:
+        html_bytes, _ = _try_get(origin + "/", 2.5)
+        html_txt = html_bytes[:40000].decode("utf-8", errors="ignore")
+        for m in re.finditer(r"<link\b[^>]*>", html_txt, re.I):
+            tag = m.group(0)
+            if not re.search(r'rel=["\'][^"\']*icon', tag, re.I):
+                continue
+            hm = re.search(r'href=["\']([^"\']+)["\']', tag, re.I)
+            if not hm:
+                continue
+            icon_url = urllib.parse.urljoin(origin + "/", hm.group(1).strip())
+            try:
+                raw, ct = _try_get(icon_url, 2.5)
+                mime = _detect_image_mime(raw, ct)
+                if mime:
+                    b64 = base64.b64encode(raw).decode("ascii")
+                    return host, f"data:{mime};base64,{b64}"
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    return host, ""
+
+
+def fetch_missing_favicons(force: bool = False) -> dict[str, Any]:
+    """Fetch and locally cache real website favicons as base64 data URIs."""
+    bm = _load_bookmarks_doc()
+    cache = _load_favicons_cache()
+    now_ts = int(time.time())
+    to_fetch: dict[str, str] = {}
+
+    for raw in bm.get("links") or []:
+        u = (raw.get("url") or "").strip()
+        host = _url_host(u)
+        if not host or host in to_fetch:
+            continue
+        prev = cache.get(host)
+        if not force and isinstance(prev, dict):
+            if prev.get("dataUri"):
+                continue
+            if now_ts - int(prev.get("checkedAt") or 0) < 3 * 86400:
+                continue
+        to_fetch[host] = u
+
+    if to_fetch:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_fetch_single_favicon, u) for u in to_fetch.values()]
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    host, data_uri = fut.result()
+                    if host:
+                        cache[host] = {"dataUri": data_uri, "checkedAt": now_ts}
+                except Exception:
+                    pass
+        _atomic_write_json(FAVICONS_FILE, cache)
+
+    return get_links_view()
+
+
+def load_ui_prefs() -> dict[str, Any]:
+    doc = _read_json(UI_PREFS_FILE, None)
+    if isinstance(doc, dict) and isinstance(doc.get("todayCards"), list) and len(doc["todayCards"]) > 0:
+        return {"todayCards": doc["todayCards"]}
+    return {"todayCards": [dict(c) for c in DEFAULT_TODAY_CARDS]}
+
+
+def save_today_cards(cards: list[dict[str, Any]]) -> dict[str, Any]:
+    cleaned: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    allowed_builtins = {"seats", "card", "edu", "canvas", "loans", "courses", "inbox"}
+    for c in cards or []:
+        if not isinstance(c, dict):
+            continue
+        kind = str(c.get("kind") or "builtin").strip()
+        cid = str(c.get("id") or "").strip()
+        if kind == "builtin":
+            if cid not in allowed_builtins or cid in seen:
+                continue
+            seen.add(cid)
+            cleaned.append({"id": cid, "kind": "builtin"})
+        elif kind == "url":
+            url = str(c.get("url") or "").strip()
+            title = str(c.get("title") or "").strip()
+            if not title or not re.match(r"^https?://", url, re.I):
+                continue
+            key = cid or f"url_{uuid.uuid4().hex[:8]}"
+            if key in seen:
+                continue
+            seen.add(key)
+            cleaned.append({
+                "id": key,
+                "kind": "url",
+                "title": title,
+                "url": url,
+                "sub": str(c.get("sub") or "").strip(),
+            })
+    if not cleaned:
+        cleaned = [dict(c) for c in DEFAULT_TODAY_CARDS]
+    doc = {"version": 1, "todayCards": cleaned}
+    _atomic_write_json(UI_PREFS_FILE, doc)
+    return {"todayCards": cleaned}
+
+
 def get_links_view() -> dict[str, Any]:
     """Return unified, equal-status bookmarks grouped by user-editable categories."""
     baseline = _read_json(LINKS_BASELINE_FILE, {})
     bm = _load_bookmarks_doc()
     pinned_set = set(bm["pinnedUrls"])
+    fav_cache = _load_favicons_cache()
 
     cat_meta: dict[str, dict[str, Any]] = {}
     group_order: list[str] = []
@@ -424,6 +615,9 @@ def get_links_view() -> dict[str, Any]:
             cat_meta[grp] = {"id": f"cat_{grp}", "title": grp, "note": "", "thirdParty": False}
             group_order.append(grp)
         meta = cat_meta[grp]
+        host = _url_host(url)
+        fav_entry = fav_cache.get(host) if host else None
+        fav_uri = fav_entry.get("dataUri", "") if isinstance(fav_entry, dict) else ""
         entry = {
             "id": raw.get("id") or f"lk_{url}",
             "name": raw.get("name") or "",
@@ -436,6 +630,7 @@ def get_links_view() -> dict[str, Any]:
             "thirdParty": bool(raw.get("thirdParty")) or bool(meta.get("thirdParty")) or _is_third_party_url(url),
             "intranet": bool(raw.get("intranet")) or _is_intranet_url(url),
             "groupTitle": grp,
+            "favicon": fav_uri,
         }
         grouped.setdefault(grp, []).append(entry)
         all_by_url[url] = entry
@@ -1148,6 +1343,101 @@ def _format_shanghai_due(due_iso: str | None) -> str:
         return str(due_iso)
 
 
+def _sanitize_canvas_filename(name: str) -> str:
+    cleaned = re.sub(r"[\\/:*?\"<>|\x00-\x1f]", "_", (name or "unnamed").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:180] or "unnamed"
+
+
+def preview_canvas_sync(
+    docs_root: pathlib.Path,
+    course_id: int | str,
+    target_unit_rels: list[str] | None = None,
+) -> dict[str, Any]:
+    """Fetch Canvas assignments & files for a course and compare against target local directories."""
+    cid_str = str(course_id).strip()
+    if not cid_str.isdigit():
+        raise ValueError(f"非法的 Canvas 课程 ID: {course_id}")
+
+    docs_resolved = docs_root.resolve()
+    rels = _normalize_course_link_list(target_unit_rels or [])
+    existing_cw: dict[str, set[str]] = {}
+    existing_asg: dict[str, set[str]] = {}
+    for rel in rels:
+        unit_dir = (docs_resolved / rel).resolve()
+        if not str(unit_dir).startswith(str(docs_resolved) + os.sep):
+            continue
+        cw_dir = unit_dir / "01 资料 Sources" / "Canvas课件"
+        asg_dir = unit_dir / "02 工作区 Workspace" / "Canvas作业说明"
+        existing_cw[rel] = {p.name for p in cw_dir.iterdir() if p.is_file()} if cw_dir.is_dir() else set()
+        existing_asg[rel] = {p.name for p in asg_dir.iterdir() if p.is_file()} if asg_dir.is_dir() else set()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_asg = ex.submit(run_engine, ["canvas", "assignments", "--course", cid_str], 35)
+        f_files = ex.submit(run_engine, ["canvas", "files", "--course", cid_str], 35)
+        asg_res = f_asg.result()
+        files_res = f_files.result()
+
+    errors: list[str] = []
+    new_files: list[dict[str, Any]] = []
+    existing_files_cnt = 0
+    if files_res.get("ok"):
+        raw_files = (files_res.get("data") or {}).get("files") or []
+        for f in raw_files:
+            clean_name = _sanitize_canvas_filename(str(f.get("name") or ""))
+            ext = pathlib.Path(clean_name).suffix.lower()
+            size_bytes = int(f.get("size") or 0)
+            if ext not in SAFE_CANVAS_EXTS or size_bytes > 45 * 1024 * 1024:
+                continue
+            in_dirs = [rel for rel in rels if clean_name in existing_cw.get(rel, set())]
+            if rels and len(in_dirs) == len(rels):
+                existing_files_cnt += 1
+                continue
+            new_files.append({
+                "id": str(f.get("id") or ""),
+                "name": clean_name,
+                "sizeMb": round(size_bytes / (1024 * 1024), 2) if size_bytes else 0,
+                "moduleName": str(f.get("moduleName") or ""),
+                "existingIn": in_dirs,
+            })
+    else:
+        err_msg = (files_res.get("error") or {}).get("message")
+        if err_msg:
+            errors.append(f"课件列表：{err_msg}")
+
+    new_assignments: list[dict[str, Any]] = []
+    existing_asg_cnt = 0
+    if asg_res.get("ok"):
+        raw_asgs = (asg_res.get("data") or {}).get("assignments") or []
+        for a in raw_asgs:
+            title = _sanitize_folder_name(a.get("title") or f"作业_{a.get('id')}")
+            fname = f"{title}.md"
+            in_dirs = [rel for rel in rels if fname in existing_asg.get(rel, set())]
+            if rels and len(in_dirs) == len(rels):
+                existing_asg_cnt += 1
+                continue
+            new_assignments.append({
+                "id": str(a.get("id") or ""),
+                "title": str(a.get("title") or title),
+                "dueAt": _format_shanghai_due(a.get("dueAt")),
+                "submitted": bool(a.get("submitted")),
+                "existingIn": in_dirs,
+            })
+    else:
+        err_msg = (asg_res.get("error") or {}).get("message")
+        if err_msg:
+            errors.append(f"作业列表：{err_msg}")
+
+    return {
+        "courseId": cid_str,
+        "newFiles": new_files,
+        "existingFilesCount": existing_files_cnt,
+        "newAssignments": new_assignments,
+        "existingAssignmentsCount": existing_asg_cnt,
+        "errors": errors,
+    }
+
+
 def sync_canvas_course_to_docs(
     docs_root: pathlib.Path,
     course_id: int | str,
@@ -1155,6 +1445,8 @@ def sync_canvas_course_to_docs(
     target_unit_rel: str = "",
     target_unit_rels: list[str] | None = None,
     download_files: bool = True,
+    file_routes: dict[str, list[str]] | None = None,
+    assignment_routes: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """Incrementally sync a Canvas course into one or more ~/Documents/10 课程 Courses/<课程> directories without overwriting any existing file."""
     cid_str = str(course_id).strip()
@@ -1194,6 +1486,7 @@ def sync_canvas_course_to_docs(
 
     created_dirs: list[str] = []
     rel_units: list[str] = []
+    rel_to_dir: dict[str, pathlib.Path] = {}
     today = dt.date.today().isoformat()
 
     for unit_dir in resolved_dirs:
@@ -1212,13 +1505,14 @@ def sync_canvas_course_to_docs(
             )
         rel_u = str(unit_dir.relative_to(docs_resolved))
         rel_units.append(rel_u)
+        rel_to_dir[rel_u] = unit_dir
         if created_dir:
             created_dirs.append(rel_u)
 
     saved_map[cid_str] = rel_units
     _atomic_write_json(COURSE_LINKS_FILE, saved_map)
 
-    # 1. Fetch assignments once and write ONLY new assignment cards into each target directory
+    # 1. Fetch assignments once and write ONLY new assignment cards into routed target directories
     asg_res = run_engine(["canvas", "assignments", "--course", cid_str], timeout=35)
     new_assignments = 0
     skipped_assignments = 0
@@ -1227,19 +1521,27 @@ def sync_canvas_course_to_docs(
         assignments = (asg_res.get("data") or {}).get("assignments") or []
         total_assignments = len(assignments)
         if assignments:
-            for unit_dir in resolved_dirs:
-                asg_dir = unit_dir / "02 工作区 Workspace" / "Canvas作业说明"
-                asg_dir.mkdir(parents=True, exist_ok=True)
-                for a in assignments:
-                    title = _sanitize_folder_name(a.get("title") or f"作业_{a.get('id')}")
+            for a in assignments:
+                aid_str = str(a.get("id") or "")
+                if isinstance(assignment_routes, dict):
+                    routed_rels = [r for r in (assignment_routes.get(aid_str) or []) if r in rel_to_dir]
+                    if not routed_rels:
+                        continue
+                    dirs_for_asg = [rel_to_dir[r] for r in routed_rels]
+                else:
+                    dirs_for_asg = resolved_dirs
+                title = _sanitize_folder_name(a.get("title") or f"作业_{aid_str}")
+                due_str = _format_shanghai_due(a.get("dueAt"))
+                status_str = "已提交" if a.get("submitted") else "未提交"
+                pts = a.get("points")
+                desc = (a.get("description") or "").strip() or "（Canvas 未附文字说明，请点击下方原链接查看附件或详情）"
+                for unit_dir in dirs_for_asg:
+                    asg_dir = unit_dir / "02 工作区 Workspace" / "Canvas作业说明"
+                    asg_dir.mkdir(parents=True, exist_ok=True)
                     card_file = asg_dir / f"{title}.md"
                     if card_file.exists():
                         skipped_assignments += 1
                         continue
-                    due_str = _format_shanghai_due(a.get("dueAt"))
-                    status_str = "已提交" if a.get("submitted") else "未提交"
-                    pts = a.get("points")
-                    desc = (a.get("description") or "").strip() or "（Canvas 未附文字说明，请点击下方原链接查看附件或详情）"
                     card_file.write_text(
                         f"# {a.get('title') or title}\n\n"
                         f"- **所属课程**：{course_name or unit_dir.name}\n"
@@ -1254,16 +1556,33 @@ def sync_canvas_course_to_docs(
     # 2. Optionally sync newly uploaded courseware files into each target's 01 资料 Sources/Canvas课件
     file_sync_summaries: list[dict[str, Any]] = []
     if download_files:
-        for unit_dir in resolved_dirs:
-            cw_dir = unit_dir / "01 资料 Sources" / "Canvas课件"
-            f_res = run_engine(["canvas", "sync-files", "--course", cid_str, "--dest", str(cw_dir), "--max-mb", "45"], timeout=120)
-            if f_res.get("ok"):
-                file_sync_summaries.append({"unitRel": str(unit_dir.relative_to(docs_resolved)), **(f_res.get("data") or {})})
-            else:
-                file_sync_summaries.append({
-                    "unitRel": str(unit_dir.relative_to(docs_resolved)),
-                    "error": (f_res.get("error") or {}).get("message", "课件同步失败"),
-                })
+        if isinstance(file_routes, dict):
+            dir_to_file_ids: dict[str, list[str]] = {}
+            for fid, target_list in file_routes.items():
+                for r in target_list or []:
+                    if r in rel_to_dir:
+                        dir_to_file_ids.setdefault(r, []).append(str(fid))
+            for rel_u, fids in dir_to_file_ids.items():
+                if not fids:
+                    continue
+                cw_dir = rel_to_dir[rel_u] / "01 资料 Sources" / "Canvas课件"
+                cmd = ["canvas", "sync-files", "--course", cid_str, "--dest", str(cw_dir), "--max-mb", "45", "--ids", ",".join(fids)]
+                f_res = run_engine(cmd, timeout=120)
+                if f_res.get("ok"):
+                    file_sync_summaries.append({"unitRel": rel_u, **(f_res.get("data") or {})})
+                else:
+                    file_sync_summaries.append({"unitRel": rel_u, "error": (f_res.get("error") or {}).get("message", "课件同步失败")})
+        else:
+            for unit_dir in resolved_dirs:
+                cw_dir = unit_dir / "01 资料 Sources" / "Canvas课件"
+                f_res = run_engine(["canvas", "sync-files", "--course", cid_str, "--dest", str(cw_dir), "--max-mb", "45"], timeout=120)
+                if f_res.get("ok"):
+                    file_sync_summaries.append({"unitRel": str(unit_dir.relative_to(docs_resolved)), **(f_res.get("data") or {})})
+                else:
+                    file_sync_summaries.append({
+                        "unitRel": str(unit_dir.relative_to(docs_resolved)),
+                        "error": (f_res.get("error") or {}).get("message", "课件同步失败"),
+                    })
 
     parts = [f"已同步至 {'、'.join(rel_units)}"]
     if created_dirs:
