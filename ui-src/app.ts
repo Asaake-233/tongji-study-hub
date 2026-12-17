@@ -2783,10 +2783,7 @@ function renderCampusLiveSubView(cp: CampusState): string {
         <section class="ed-section">
           <div class="ed-head">
             <h2 class="ed-h2">1系统教务公告</h2>
-            <button class="text-link" data-action="open-link" data-url="https://1.tongji.edu.cn">
-              <span>打开 1系统</span>
-              ${ico('arrowUpRight', 13)}
-            </button>
+            <span class="muted num">${cp.notices.length} 条</span>
           </div>
           ${
             cp.notices.length === 0

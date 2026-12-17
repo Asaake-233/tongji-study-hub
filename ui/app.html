@@ -2515,10 +2515,7 @@ container holding the app. Specify either width or maxWidth, and either height o
         <section class="ed-section">
           <div class="ed-head">
             <h2 class="ed-h2">1\u7CFB\u7EDF\u6559\u52A1\u516C\u544A</h2>
-            <button class="text-link" data-action="open-link" data-url="https://1.tongji.edu.cn">
-              <span>\u6253\u5F00 1\u7CFB\u7EDF</span>
-              ${P("arrowUpRight",13)}
-            </button>
+            <span class="muted num">${e.notices.length} \u6761</span>
           </div>
           ${e.notices.length===0?'<div class="muted" style="padding:10px 0">\u6682\u65E0\u5DF2\u7F13\u5B58\u516C\u544A\uFF0C\u767B\u5F55 1\u7CFB\u7EDF\u540E\u70B9\u5237\u65B0\u5373\u53EF\u67E5\u770B</div>':`<div style="max-height:360px;overflow-y:auto">
                    ${e.notices.map(i=>`
