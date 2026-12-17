@@ -480,18 +480,6 @@ let newCatTitle = '';
 let catEditId = '';
 let catEditTitle = '';
 
-let syncModalCourseId = '';
-let syncModalCourseName = '';
-let syncModalDownload = true;
-let syncModalStayTab = 'campus';
-let syncModalMode: 'sync' | 'links' = 'sync';
-let syncSelectedUnits = new Set<string>();
-let syncNewFolderName = '';
-let syncPreviewLoading = false;
-let syncPreview: CanvasSyncPreview | null = null;
-let syncFileRoutes: Record<string, string[]> = {};
-let syncAsgRoutes: Record<string, string[]> = {};
-
 let showTodayCardEditor = false;
 let customCardTitle = '';
 let customCardUrl = '';
@@ -540,7 +528,6 @@ type OverlayState =
   | { type: 'modal-clean'; cacheRel: string; count: number; mb: number }
   | { type: 'modal-delete-link'; url: string; id: string; name: string }
   | { type: 'modal-pack-nb'; unitId: string }
-  | { type: 'modal-canvas-sync' }
   | { type: 'modal-delete-prompt'; kind: 'ai' | 'nb'; id: string; title: string }
   | { type: 'drawer-bookmark' }
   | { type: 'drawer-manage-categories' }
@@ -1509,194 +1496,6 @@ function renderOverlay(autoFocus = false) {
         </div>
       </div>
     `;
-  } else if (ov.type === 'modal-canvas-sync') {
-    const courseUnits = state.units.filter((u) => u.group === '10 课程 Courses');
-    const activeTargetRels = Array.from(syncSelectedUnits);
-    if (syncNewFolderName.trim()) {
-      const nfRel = `10 课程 Courses/${syncNewFolderName.trim()}`;
-      if (!activeTargetRels.includes(nfRel)) activeTargetRels.push(nfRel);
-    }
-    const shortLabel = (rel: string) => rel.replace(/^10 课程 Courses\//, '');
-    const routeCounts: Record<string, number> = {};
-    for (const r of activeTargetRels) routeCounts[r] = 0;
-    if (syncPreview) {
-      if (syncModalDownload) {
-        for (const f of syncPreview.newFiles) {
-          for (const r of syncFileRoutes[f.id] || []) {
-            if (r in routeCounts) routeCounts[r] += 1;
-          }
-        }
-      }
-      for (const a of syncPreview.newAssignments) {
-        for (const r of syncAsgRoutes[a.id] || []) {
-          if (r in routeCounts) routeCounts[r] += 1;
-        }
-      }
-    }
-
-    html = `
-      <div class="overlay-backdrop" role="presentation">
-        <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="ov-title">
-          <div class="modal-head">
-            <div>
-              <h3 id="ov-title">${syncModalMode === 'links' ? '关联本地课程目录' : '确认 Canvas 同步 · 新文件分流'}</h3>
-              <div class="muted" style="margin-top:2px">${esc(syncModalCourseName)} · 支持 1 门课按文件分配到多个本地目录（绝不覆盖已有文件）</div>
-            </div>
-            <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
-          </div>
-          <div class="modal-body">
-            <div class="stack-sm">
-              <div class="between">
-                <span class="muted" style="font-weight:600">1. 选择参与同步的本地目录（可多选）</span>
-                <span class="muted num">已选 ${syncSelectedUnits.size} 个</span>
-              </div>
-              <div class="check-list" style="max-height:132px">
-                ${
-                  courseUnits.length === 0
-                    ? `<div class="muted" style="padding:10px">当前「10 课程 Courses」暂无目录，请在下方输入新目录名称</div>`
-                    : courseUnits
-                        .map(
-                          (u) => `
-                            <label class="check-row">
-                              <span class="check-row-left">
-                                <input type="checkbox" data-sync-unit="${esc(u.id)}" ${syncSelectedUnits.has(u.id) ? 'checked' : ''} />
-                                <span style="font-weight:500">${esc(u.name)}</span>
-                              </span>
-                              <span class="muted num" style="font-size:12px">${u.totalFiles} 文件</span>
-                            </label>
-                          `,
-                        )
-                        .join('')
-                }
-              </div>
-            </div>
-            <div class="stack-sm">
-              <label class="muted" style="font-weight:600" for="sync-new-folder">或新建并加入课程目录（可选）</label>
-              <input class="input" id="sync-new-folder" placeholder="留空则只同步上面勾选的目录；输入名称将自动建三层目录" value="${esc(syncNewFolderName)}" />
-            </div>
-            ${
-              syncModalMode === 'sync'
-                ? `<label class="row" style="cursor:pointer;font-size:13px;color:var(--text-secondary)">
-                     <input type="checkbox" id="sync-download-files" ${syncModalDownload ? 'checked' : ''} />
-                     <span>同时增量下载新课件至「01 资料 Sources/Canvas课件」</span>
-                   </label>
-                   <div class="stack-sm" style="padding-top:4px">
-                     <div class="between">
-                       <span class="muted" style="font-weight:600">2. 新文件与新作业分流清单</span>
-                       ${
-                         activeTargetRels.length > 0 && syncPreview
-                           ? `<div class="row" style="gap:10px">
-                                ${activeTargetRels
-                                  .map(
-                                    (r) =>
-                                      `<button class="text-link" type="button" data-action="sync-batch-route" data-target="${esc(r)}">全部→${esc(shortLabel(r))}</button>`,
-                                  )
-                                  .join('')}
-                                ${
-                                  activeTargetRels.length > 1
-                                    ? `<button class="text-link" type="button" data-action="sync-smart-route">按关键词预选</button>`
-                                    : ''
-                                }
-                              </div>`
-                           : ''
-                       }
-                     </div>
-                     ${
-                       syncPreviewLoading
-                         ? `<div class="surface-soft row" style="padding:12px;gap:10px">
-                              <span class="spin-ring" aria-hidden="true"></span>
-                              <span class="muted">正在拉取 Canvas 课件与作业列表并比对本地已有文件…</span>
-                            </div>`
-                         : syncPreview
-                           ? `<div class="check-list" style="max-height:210px">
-                                ${
-                                  syncPreview.errors.length > 0
-                                    ? `<div class="muted" style="padding:6px 8px;color:var(--amber)">${esc(syncPreview.errors.join(' · '))}</div>`
-                                    : ''
-                                }
-                                ${
-                                  syncModalDownload && syncPreview.newFiles.length > 0
-                                    ? syncPreview.newFiles
-                                        .map((f) => {
-                                          const curTargets = syncFileRoutes[f.id] || [];
-                                          return `
-                                            <div class="ed-row" style="padding:7px 8px;margin:0">
-                                              <div style="min-width:0;flex:1">
-                                                <div class="ed-title" style="font-size:13.5px" title="${esc(f.name)}">${esc(f.name)}</div>
-                                                <div class="ed-sub num" style="font-size:12px">课件${f.sizeMb ? ` · ${f.sizeMb} MB` : ''}${f.moduleName ? ` · ${esc(f.moduleName)}` : ''}</div>
-                                              </div>
-                                              <div class="row" style="gap:4px;flex-shrink:0">
-                                                ${activeTargetRels
-                                                  .map((r) => {
-                                                    const on = curTargets.includes(r);
-                                                    const exists = f.existingIn.includes(r);
-                                                    return `<button type="button" class="route-pill ${on ? 'active' : ''}" data-action="toggle-file-route" data-fid="${esc(f.id)}" data-target="${esc(r)}" ${exists ? 'title="该目录已存在同名文件（将跳过不覆盖）"' : ''}>${on ? '✓ ' : ''}${esc(shortLabel(r))}</button>`;
-                                                  })
-                                                  .join('')}
-                                              </div>
-                                            </div>
-                                          `;
-                                        })
-                                        .join('')
-                                    : ''
-                                }
-                                ${
-                                  syncPreview.newAssignments.length > 0
-                                    ? syncPreview.newAssignments
-                                        .map((a) => {
-                                          const curTargets = syncAsgRoutes[a.id] || [];
-                                          return `
-                                            <div class="ed-row" style="padding:7px 8px;margin:0">
-                                              <div style="min-width:0;flex:1">
-                                                <div class="ed-title" style="font-size:13.5px" title="${esc(a.title)}">作业 · ${esc(a.title)}</div>
-                                                <div class="ed-sub num" style="font-size:12px">截止 ${esc(a.dueAt)}</div>
-                                              </div>
-                                              <div class="row" style="gap:4px;flex-shrink:0">
-                                                ${activeTargetRels
-                                                  .map((r) => {
-                                                    const on = curTargets.includes(r);
-                                                    return `<button type="button" class="route-pill ${on ? 'active' : ''}" data-action="toggle-asg-route" data-aid="${esc(a.id)}" data-target="${esc(r)}">${on ? '✓ ' : ''}${esc(shortLabel(r))}</button>`;
-                                                  })
-                                                  .join('')}
-                                              </div>
-                                            </div>
-                                          `;
-                                        })
-                                        .join('')
-                                    : ''
-                                }
-                                ${
-                                  (!syncModalDownload || syncPreview.newFiles.length === 0) && syncPreview.newAssignments.length === 0
-                                    ? `<div class="muted" style="padding:12px;text-align:center">本地已包含全部课件与作业（已有 ${syncPreview.existingFilesCount} 份课件、${syncPreview.existingAssignmentsCount} 份作业说明）</div>`
-                                    : ''
-                                }
-                              </div>`
-                           : `<div class="muted">将增量同步该课程的作业说明${syncModalDownload ? '与新课件' : ''}至选定目录</div>`
-                     }
-                   </div>`
-                : ''
-            }
-          </div>
-          <div class="modal-foot">
-            ${
-              syncModalMode === 'sync' && activeTargetRels.length > 0 && syncPreview
-                ? `<span class="muted num" style="margin-right:auto;font-size:12.5px">待写入：${activeTargetRels.map((r) => `${esc(shortLabel(r))} ${routeCounts[r] || 0} 项`).join(' · ')}</span>`
-                : ''
-            }
-            <button class="btn" type="button" data-action="close-overlay">取消</button>
-            <button class="btn" type="button" data-action="confirm-canvas-links" ${busy ? 'disabled' : ''}>仅保存关联</button>
-            ${
-              syncModalMode === 'sync'
-                ? `<button class="btn btn-primary" type="button" data-action="confirm-canvas-sync" ${busy || syncPreviewLoading ? 'disabled' : ''}>
-                     ${ico('check', 14)}
-                     <span>确认按分配同步</span>
-                   </button>`
-                : ''
-            }
-          </div>
-        </div>
-      </div>
-    `;
   } else if (ov.type === 'drawer-ai-prompt') {
     const isEdit = !!aiEditId;
     html = `
@@ -2334,7 +2133,7 @@ function renderTodayTab(): string {
               ${
                 (a.linkedUnits && a.linkedUnits.length > 0) || a.linkedUnit
                   ? `<button class="text-link" data-action="jump-unit" data-unit="${esc((a.linkedUnits && a.linkedUnits[0]) || a.linkedUnit || '')}" data-tip="打开本地课程目录">目录</button>`
-                  : `<button class="text-link" data-action="open-canvas-sync" data-course-id="${a.courseId}" data-course-name="${esc(a.courseName || '')}" data-download="false" data-stay="today" ${busy ? 'disabled' : ''} data-tip="确认目标目录并导入作业">建课</button>`
+                  : ''
               }
               ${
                 a.htmlUrl
@@ -2395,9 +2194,9 @@ function renderTodayTab(): string {
           },
           {
             id: 'canvas',
-            title: 'Canvas 同步',
-            val: cp.courses.length > 0 ? `${cp.courses.length} 课 · ${cp.upcoming.length} 作业` : '同步课件',
-            sub: '增量更新本地课程目录',
+            title: 'Canvas 课程',
+            val: cp.courses.length > 0 ? `${cp.courses.length} 课 · ${cp.upcoming.length} 作业` : '查看课程',
+            sub: '课程列表与待交作业',
             attrs: `data-action="goto-campus-live-section" data-section="canvas"`,
           },
           {
@@ -2617,7 +2416,7 @@ function renderTodayTab(): string {
                        <span class="ed-dot muted"></span>
                        <div>
                          <div class="ed-title">暂无课程或项目目录</div>
-                         <div class="ed-sub">可在「文件」页新建三层目录或从 Canvas 同步课程</div>
+                         <div class="ed-sub">可在「文件」页新建三层目录管理课程资料</div>
                        </div>
                      </div>
                      <button class="text-link" data-action="tab" data-tab="files">去建立</button>
@@ -2710,7 +2509,7 @@ interface LiveToolMeta {
 
 function getLiveToolMeta(url: string): LiveToolMeta | null {
   const u = (url || '').toLowerCase();
-  if (/canvas\.tongji\.edu\.cn/.test(u)) return { section: 'canvas', label: '同步课件', webUrl: 'https://canvas.tongji.edu.cn' };
+  if (/canvas\.tongji\.edu\.cn/.test(u)) return { section: 'canvas', label: '课程列表', webUrl: 'https://canvas.tongji.edu.cn' };
   if (/^https?:\/\/1\.tongji\.edu\.cn/.test(u)) return { section: 'timetable', label: '课表/公告', webUrl: 'https://1.tongji.edu.cn' };
   if (/lib\.tongji\.edu\.cn/.test(u)) return { section: 'library', label: '馆藏检索', webUrl: 'https://www.lib.tongji.edu.cn' };
   if (/space\.tongji\.edu\.cn/.test(u)) return { section: 'life', focus: 'seats', label: '查空位', webUrl: 'https://space.tongji.edu.cn/h5/#/home' };
@@ -2894,8 +2693,8 @@ function renderCampusLiveSubView(cp: CampusState): string {
       <section class="ed-section">
         <div class="ed-head">
           <div>
-            <h2 class="ed-h2">Canvas 课程同步至本地「10 课程 Courses」</h2>
-            <div class="muted">自动建立三层目录，增量导入作业要求与新课件至 01 资料 / 02 工作区（不覆盖本地已有文件）</div>
+            <h2 class="ed-h2">Canvas 课程列表</h2>
+            <div class="muted">共 <span class="num">${cp.courses.length}</span> 门课程 · 点击右侧可在浏览器直达课程主页</div>
           </div>
           <button class="text-link" data-action="campus-login" data-service="canvas" ${busy || loginRunning ? 'disabled' : ''}>单独登录 Canvas</button>
         </div>
@@ -2906,37 +2705,28 @@ function renderCampusLiveSubView(cp: CampusState): string {
                  ${cp.courses
                    .map((c) => {
                      const linkedList = c.linkedUnits?.length ? c.linkedUnits : c.linkedUnit ? [c.linkedUnit] : [];
+                     const courseUrl = `https://canvas.tongji.edu.cn/courses/${encodeURIComponent(String(c.id))}`;
                      return `
                        <div class="ed-row">
                          <div class="ed-left">
-                           <span class="ed-dot ${linkedList.length > 0 ? 'green' : 'muted'}"></span>
+                           <span class="ed-dot ${linkedList.length > 0 ? 'green' : ''}"></span>
                            <div style="min-width:0;flex:1">
                              <div class="row" style="gap:6px;flex-wrap:wrap">
                                <span class="ed-title">${esc(c.name)}</span>
-                               ${
-                                 linkedList.length > 0
-                                   ? linkedList
-                                       .map(
-                                         (rel) =>
-                                           `<button class="badge green" style="border:none;cursor:pointer" data-action="jump-unit" data-unit="${esc(rel)}" data-tip="点击打开「${esc(rel)}」">${esc(rel.replace(/^10 课程 Courses\//, ''))}</button>`,
-                                       )
-                                       .join('')
-                                   : `<span class="badge">未关联本地目录</span>`
-                               }
+                               ${linkedList
+                                 .map(
+                                   (rel) =>
+                                     `<button class="badge green" style="border:none;cursor:pointer" data-action="jump-unit" data-unit="${esc(rel)}" data-tip="点击打开本地目录「${esc(rel)}」">${esc(rel.replace(/^10 课程 Courses\//, ''))}</button>`,
+                                 )
+                                 .join('')}
                              </div>
                              <div class="ed-sub">${esc(c.teachers?.join('、') || '教师未列')}${c.term ? ` · ${esc(c.term)}` : ''}</div>
                            </div>
                          </div>
                          <div class="row" style="flex-shrink:0">
-                           <button class="btn btn-sm" data-action="open-canvas-links" data-course-id="${c.id}" data-course-name="${esc(c.name)}" ${busy ? 'disabled' : ''}>
-                             关联目录
-                           </button>
-                           <button class="btn btn-sm" data-action="open-canvas-sync" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="false" data-stay="campus" ${busy ? 'disabled' : ''}>
-                             同步作业说明
-                           </button>
-                           <button class="btn btn-sm btn-primary" data-action="open-canvas-sync" data-course-id="${c.id}" data-course-name="${esc(c.name)}" data-download="true" data-stay="files" ${busy ? 'disabled' : ''}>
-                             ${ico('download', 13)}
-                             <span>同步作业与新课件</span>
+                           <button class="btn btn-sm" data-action="open-link" data-url="${esc(courseUrl)}" data-tip="在浏览器打开该课程主页">
+                             <span>进入课程</span>
+                             ${ico('arrowUpRight', 13)}
                            </button>
                          </div>
                        </div>
@@ -3205,7 +2995,7 @@ function renderCampusTab(): string {
   const isLive = campusSubView === 'live';
 
   const liveWebUrls: Record<LiveSection, { title: string; url: string }> = {
-    canvas: { title: 'Canvas 课程同步', url: 'https://canvas.tongji.edu.cn' },
+    canvas: { title: 'Canvas 课程列表', url: 'https://canvas.tongji.edu.cn' },
     timetable: { title: '1系统 · 课表与公告', url: 'https://1.tongji.edu.cn' },
     library: { title: '图书馆 · 馆藏与借阅', url: 'https://www.lib.tongji.edu.cn' },
     life:
@@ -4021,7 +3811,6 @@ function handleInputEvent(ev: Event) {
   else if (el.id === 'seat-floor') seatFloor = (el as HTMLInputElement).value;
   else if (el.id === 'new-cat-title') newCatTitle = (el as HTMLInputElement).value;
   else if (el.id === 'cat-edit-input') catEditTitle = (el as HTMLInputElement).value;
-  else if (el.id === 'sync-new-folder') syncNewFolderName = (el as HTMLInputElement).value;
   else if (el.id === 'ai-edit-title') aiEditTitle = (el as HTMLInputElement).value;
   else if (el.id === 'ai-edit-scope') aiEditScope = (el as HTMLInputElement).value;
   else if (el.id === 'ai-edit-setting') aiEditSetting = (el as HTMLInputElement).value;
@@ -4071,19 +3860,6 @@ function handleChangeEvent(ev: Event) {
     bmPin = el.checked;
     return;
   }
-  if (el.id === 'sync-download-files') {
-    syncModalDownload = el.checked;
-    renderOverlay(false);
-    return;
-  }
-  const syncUnit = el.dataset?.syncUnit;
-  if (syncUnit) {
-    if (el.checked) syncSelectedUnits.add(syncUnit);
-    else syncSelectedUnits.delete(syncUnit);
-    if (syncPreview) applySmartSyncRoutes();
-    renderOverlay(false);
-    return;
-  }
   const src = el.dataset?.inboxSrc;
   if (src) {
     if (el.checked) selectedInboxSrcs.add(src);
@@ -4094,75 +3870,6 @@ function handleChangeEvent(ev: Event) {
 
 root.addEventListener('change', handleChangeEvent);
 overlayRoot.addEventListener('change', handleChangeEvent);
-
-function getActiveSyncTargets(): string[] {
-  const rels = Array.from(syncSelectedUnits);
-  if (syncNewFolderName.trim()) {
-    const nf = `10 课程 Courses/${syncNewFolderName.trim()}`;
-    if (!rels.includes(nf)) rels.push(nf);
-  }
-  return rels;
-}
-
-function smartMatchFoldersForItem(name: string, targetRels: string[]): string[] {
-  if (targetRels.length <= 1) return [...targetRels];
-  const lower = (name || '').toLowerCase();
-  const matched: string[] = [];
-  for (const rel of targetRels) {
-    const short = rel.replace(/^10 课程 Courses\//, '').toLowerCase();
-    if (
-      (short && lower.includes(short)) ||
-      (short === '力学' && /力学|刚体|质点|运动学|牛顿|动量|角动量|振动|波动/.test(lower)) ||
-      (short === '热学' && /热学|热力学|气体|分子|熵|卡诺|理想气体|温度/.test(lower))
-    ) {
-      matched.push(rel);
-    }
-  }
-  return matched.length > 0 ? matched : [...targetRels];
-}
-
-function applySmartSyncRoutes() {
-  if (!syncPreview) return;
-  const targets = getActiveSyncTargets();
-  const nextFiles: Record<string, string[]> = {};
-  for (const f of syncPreview.newFiles) {
-    nextFiles[f.id] = smartMatchFoldersForItem(`${f.name} ${f.moduleName || ''}`, targets).filter(
-      (r) => !f.existingIn.includes(r),
-    );
-  }
-  const nextAsgs: Record<string, string[]> = {};
-  for (const a of syncPreview.newAssignments) {
-    nextAsgs[a.id] = smartMatchFoldersForItem(a.title, targets).filter((r) => !a.existingIn.includes(r));
-  }
-  syncFileRoutes = nextFiles;
-  syncAsgRoutes = nextAsgs;
-}
-
-async function loadCanvasSyncPreview(courseId: string, targetRels: string[]) {
-  syncPreviewLoading = true;
-  syncPreview = null;
-  syncFileRoutes = {};
-  syncAsgRoutes = {};
-  renderOverlay(false);
-  try {
-    const res = await app.callServerTool(
-      { name: 'app_canvas_preview_sync', arguments: { courseId, targetUnitRels: targetRels } },
-      { timeout: 45000 },
-    );
-    const sc = (res as any)?.structuredContent;
-    if (sc?.preview && activeOverlay?.type === 'modal-canvas-sync' && syncModalCourseId === courseId) {
-      syncPreview = sc.preview as CanvasSyncPreview;
-      applySmartSyncRoutes();
-    }
-  } catch {
-    // fallback silently to standard sync without preview
-  } finally {
-    syncPreviewLoading = false;
-    if (activeOverlay?.type === 'modal-canvas-sync' && syncModalCourseId === courseId) {
-      renderOverlay(false);
-    }
-  }
-}
 
 async function handleAction(btn: HTMLElement) {
   const action = btn.dataset.action;
@@ -4573,113 +4280,6 @@ async function handleAction(btn: HTMLElement) {
   } else if (action === 'clear-files-search') {
     filesUnitSearch = '';
     render();
-  } else if (action === 'open-canvas-sync' || action === 'open-canvas-links') {
-    const courseId = btn.dataset.courseId || '';
-    const courseName = btn.dataset.courseName || '';
-    const course = (state.campus?.courses || []).find((c) => String(c.id) === String(courseId));
-    const linked = course?.linkedUnits?.length ? course.linkedUnits : course?.linkedUnit ? [course.linkedUnit] : [];
-    syncModalCourseId = courseId;
-    syncModalCourseName = courseName || course?.name || '';
-    syncModalMode = action === 'open-canvas-links' ? 'links' : 'sync';
-    syncModalDownload = btn.dataset.download === 'true';
-    syncModalStayTab = btn.dataset.stay || state.tab;
-    syncSelectedUnits = new Set(linked);
-    syncNewFolderName = '';
-    syncPreview = null;
-    syncPreviewLoading = false;
-    syncFileRoutes = {};
-    syncAsgRoutes = {};
-    openOverlay({ type: 'modal-canvas-sync' });
-    if (syncModalMode === 'sync') {
-      void loadCanvasSyncPreview(courseId, linked);
-    }
-  } else if (action === 'toggle-file-route') {
-    const fid = btn.dataset.fid || '';
-    const target = btn.dataset.target || '';
-    if (!fid || !target) return;
-    const cur = new Set(syncFileRoutes[fid] || []);
-    if (cur.has(target)) cur.delete(target);
-    else cur.add(target);
-    syncFileRoutes[fid] = Array.from(cur);
-    renderOverlay(false);
-  } else if (action === 'toggle-asg-route') {
-    const aid = btn.dataset.aid || '';
-    const target = btn.dataset.target || '';
-    if (!aid || !target) return;
-    const cur = new Set(syncAsgRoutes[aid] || []);
-    if (cur.has(target)) cur.delete(target);
-    else cur.add(target);
-    syncAsgRoutes[aid] = Array.from(cur);
-    renderOverlay(false);
-  } else if (action === 'sync-batch-route') {
-    const target = btn.dataset.target || '';
-    if (!target || !syncPreview) return;
-    for (const f of syncPreview.newFiles) syncFileRoutes[f.id] = [target];
-    for (const a of syncPreview.newAssignments) syncAsgRoutes[a.id] = [target];
-    renderOverlay(false);
-  } else if (action === 'sync-smart-route') {
-    applySmartSyncRoutes();
-    renderOverlay(false);
-  } else if (action === 'confirm-canvas-links') {
-    const rels = Array.from(syncSelectedUnits);
-    const newFolder = syncNewFolderName.trim();
-    closeOverlay();
-    const res = await callTool(
-      'app_canvas_set_course_links',
-      { courseId: syncModalCourseId, targetUnitRels: rels, newFolderName: newFolder },
-      '正在保存课程目录关联',
-    );
-    if (res) {
-      applyDashboard(res);
-      showToast(res.message || '已更新目录关联');
-    }
-  } else if (action === 'confirm-canvas-sync') {
-    const rels = Array.from(syncSelectedUnits);
-    const newFolder = syncNewFolderName.trim();
-    if (rels.length === 0 && !newFolder) {
-      showToast('请至少勾选 1 个目标目录或输入新建目录名称', true);
-      return;
-    }
-    const courseId = syncModalCourseId;
-    const courseName = syncModalCourseName;
-    const downloadFiles = syncModalDownload;
-    const stayOnTab = syncModalStayTab;
-    const fileRoutes = syncPreview ? { ...syncFileRoutes } : undefined;
-    const assignmentRoutes = syncPreview ? { ...syncAsgRoutes } : undefined;
-    closeOverlay();
-    const res = await callTool(
-      'app_canvas_sync_course',
-      {
-        courseId,
-        courseName,
-        targetUnitRels: rels,
-        newFolderName: newFolder,
-        downloadFiles,
-        fileRoutes,
-        assignmentRoutes,
-        stayOnTab,
-      },
-      downloadFiles ? `正在按分配将「${courseName}」的新作业与课件同步至目标目录` : `正在按分配将「${courseName}」的作业说明同步至目标目录`,
-    );
-    if (res) {
-      applyDashboard(res);
-      showToast(res.message || '已同步至本地课程目录');
-    }
-  } else if (action === 'sync-canvas-course') {
-    const courseId = btn.dataset.courseId || '';
-    const courseName = btn.dataset.courseName || '';
-    const targetUnitRel = btn.dataset.targetUnit || '';
-    const downloadFiles = btn.dataset.download === 'true';
-    const stayOnTab = btn.dataset.stay || state.tab;
-    const res = await callTool(
-      'app_canvas_sync_course',
-      { courseId, courseName, targetUnitRel, downloadFiles, stayOnTab },
-      downloadFiles ? `正在将「${courseName}」的作业与新课件同步至本地课程目录` : `正在为「${courseName}」建课并导入作业说明`,
-    );
-    if (res) {
-      applyDashboard(res);
-      showToast(res.message || '已同步至本地课程目录');
-    }
   } else if (action === 'jump-unit') {
     const unitPath = btn.dataset.unit || '';
     if (!unitPath) return;
