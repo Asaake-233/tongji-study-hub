@@ -1958,7 +1958,28 @@ function renderOverlay(autoFocus = false) {
     `;
   }
 
+  const prevBackdrop = overlayRoot.querySelector<HTMLElement>('.overlay-backdrop');
+  const isSameOverlay = !!prevBackdrop && prevBackdrop.dataset.ovType === ov.type && !autoFocus;
+  const savedScrolls: number[] = [];
+  if (isSameOverlay) {
+    for (const sc of overlayRoot.querySelectorAll<HTMLElement>('.modal-body, .drawer-body, .check-list')) {
+      savedScrolls.push(sc.scrollTop);
+    }
+  }
+
   overlayRoot.innerHTML = html;
+
+  const nextBackdrop = overlayRoot.querySelector<HTMLElement>('.overlay-backdrop');
+  if (nextBackdrop) {
+    nextBackdrop.dataset.ovType = ov.type;
+    if (isSameOverlay) {
+      nextBackdrop.classList.add('no-anim');
+      const nextScrollables = overlayRoot.querySelectorAll<HTMLElement>('.modal-body, .drawer-body, .check-list');
+      nextScrollables.forEach((sc, i) => {
+        if (savedScrolls[i] != null) sc.scrollTop = savedScrolls[i];
+      });
+    }
+  }
 
   if (autoFocus) {
     const firstInput = overlayRoot.querySelector<HTMLElement>('input:not([type="checkbox"]), .btn-primary');

@@ -1315,6 +1315,11 @@ const html = `<!doctype html>
       animation: scrim-out 180ms var(--ease) forwards;
       pointer-events: none;
     }
+    .overlay-backdrop.no-anim,
+    .overlay-backdrop.no-anim .modal-dialog,
+    .overlay-backdrop.no-anim .drawer-panel {
+      animation: none !important;
+    }
     .overlay-backdrop.drawer-mode {
       justify-content: flex-end;
       align-items: stretch;
