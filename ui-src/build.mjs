@@ -1027,7 +1027,7 @@ const html = `<!doctype html>
     .layer-tabs .sub-nav::-webkit-scrollbar { display: none; }
     .files-pane {
       display: flex; flex-direction: column; gap: 18px; min-width: 0;
-      height: clamp(360px, 68vh, 520px);
+      height: clamp(420px, calc(100vh - 205px), 760px);
     }
     .files-pane > :not(.finder-table) { flex-shrink: 0; }
     @media (max-width: 820px) {
