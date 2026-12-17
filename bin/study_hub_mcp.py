@@ -845,6 +845,19 @@ def _tool_app_bookmark_pin(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _tool_app_bookmark_reorder(args: dict[str, Any]) -> dict[str, Any]:
+    scope = str(args.get("scope") or "").strip()
+    ordered_urls = args.get("orderedUrls") or []
+    group_title = str(args.get("groupTitle") or "").strip()
+    if not isinstance(ordered_urls, list):
+        ordered_urls = []
+    links = tj.reorder_bookmarks(scope=scope, ordered_urls=[str(u) for u in ordered_urls], group_title=group_title)
+    return {
+        "content": [{"type": "text", "text": "已保存卡片顺序"}],
+        "structuredContent": {"links": links},
+    }
+
+
 def _tool_app_campus_login(args: dict[str, Any]) -> dict[str, Any]:
     service = str(args.get("service") or "core").strip() or "core"
     timeout_sec = int(args.get("timeout") or 240)
@@ -1445,6 +1458,20 @@ TOOLS = [
         "_meta": {"ui": {"visibility": ["app"]}},
     },
     {
+        "name": "app_bookmark_reorder",
+        "description": "保存校园快捷卡片（置顶常用或指定分类内）的自定义顺序。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scope": {"type": "string", "enum": ["pinned", "group"]},
+                "orderedUrls": {"type": "array", "items": {"type": "string"}},
+                "groupTitle": {"type": "string"},
+            },
+            "required": ["scope", "orderedUrls"],
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+    {
         "name": "app_campus_login",
         "description": "后台异步拉起独立持久化 Chrome Profile 进行同济统一认证扫码登录（立即返回，不阻塞面板）。",
         "inputSchema": {
@@ -1655,6 +1682,7 @@ TOOL_HANDLERS = {
     "app_bookmark_category_manage": _tool_app_bookmark_category_manage,
     "app_bookmark_remove": _tool_app_bookmark_remove,
     "app_bookmark_pin": _tool_app_bookmark_pin,
+    "app_bookmark_reorder": _tool_app_bookmark_reorder,
     "app_campus_login": _tool_app_campus_login,
     "app_campus_login_poll": _tool_app_campus_login_poll,
     "app_campus_login_cancel": _tool_app_campus_login_cancel,

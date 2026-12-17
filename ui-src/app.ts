@@ -332,12 +332,14 @@ const ICON_PATHS: Record<IconName, string> = {
   chevronRight: '<polyline points="9 18 15 12 9 6"/>',
   chevronDown: '<polyline points="6 9 12 15 18 9"/>',
   arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  arrowLeft: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  arrowRight: '<path d="M5 12h14M12 5l7 7-7 7"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/>',
   alertCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   compass: '<circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 
@@ -2402,11 +2404,14 @@ function renderTodayTab(): string {
         const builtinMap = new Map(builtinPool.map((x) => [x.id, x]));
         const cols = Math.min(4, Math.max(1, activeCards.length));
 
+        const dragAttrs = (id: string) =>
+          showTodayCardEditor ? `draggable="true" data-drag-kind="today-card" data-card-id="${esc(id)}"` : '';
+
         const cardItemsHtml = activeCards
           .map((cfg) => {
             if (cfg.kind === 'url' && cfg.url) {
               return `
-                <button class="gb-item" data-action="open-link" data-url="${esc(cfg.url)}" data-tip="${esc(cfg.url)}">
+                <button class="gb-item" ${dragAttrs(cfg.id)} data-action="open-link" data-url="${esc(cfg.url)}" data-tip="${esc(cfg.url)}">
                   <div class="gb-top">
                     <span class="gb-title">${esc(cfg.title || '快捷入口')}</span>
                     <span class="gb-arrow">${ico('arrowUpRight', 13)}</span>
@@ -2419,7 +2424,7 @@ function renderTodayTab(): string {
             const m = builtinMap.get(cfg.id);
             if (!m) return '';
             return `
-              <button class="gb-item" ${m.attrs}>
+              <button class="gb-item" ${dragAttrs(cfg.id)} ${m.attrs}>
                 <div class="gb-top">
                   <span class="gb-title">${m.title}</span>
                   <span class="gb-arrow">${ico('arrowUpRight', 13)}</span>
@@ -2433,7 +2438,30 @@ function renderTodayTab(): string {
 
         const editorHtml = showTodayCardEditor
           ? `<div class="surface-soft stack-sm" style="padding:14px 16px">
-               <div class="muted" style="font-weight:600">勾选要在顶部显示的实时指标卡片（可增删）：</div>
+               <div class="between">
+                 <span class="muted" style="font-weight:600">当前展示顺序（可直接拖拽卡片或点箭头调整）：</span>
+                 <span class="muted num">${activeCards.length} 张</span>
+               </div>
+               <div class="row" style="gap:6px;flex-wrap:wrap">
+                 ${activeCards
+                   .map((c, idx) => {
+                     const label = c.kind === 'url' ? c.title || '网址' : builtinMap.get(c.id)?.title || c.id;
+                     return `
+                       <span class="order-chip" draggable="true" data-drag-kind="today-card" data-card-id="${esc(c.id)}">
+                         <span>${esc(label)}</span>
+                         <button type="button" class="order-chip-btn" data-action="move-today-card" data-card-id="${esc(c.id)}" data-dir="left" ${idx === 0 || busy ? 'disabled' : ''} data-tip="左移" aria-label="左移">${ico('arrowLeft', 11)}</button>
+                         <button type="button" class="order-chip-btn" data-action="move-today-card" data-card-id="${esc(c.id)}" data-dir="right" ${idx === activeCards.length - 1 || busy ? 'disabled' : ''} data-tip="右移" aria-label="右移">${ico('arrowRight', 11)}</button>
+                         ${
+                           c.kind === 'url'
+                             ? `<button type="button" class="order-chip-btn" data-action="remove-today-url-card" data-card-id="${esc(c.id)}" ${activeCards.length <= 1 || busy ? 'disabled' : ''} data-tip="移除此卡片" aria-label="移除">${ico('x', 11)}</button>`
+                             : ''
+                         }
+                       </span>
+                     `;
+                   })
+                   .join('')}
+               </div>
+               <div class="muted" style="font-weight:600;padding-top:4px;border-top:1px solid var(--border-hairline)">勾选内置指标卡片（可增删）：</div>
                <div class="row" style="gap:8px;flex-wrap:wrap">
                  ${builtinPool
                    .map((b) => {
@@ -2442,19 +2470,6 @@ function renderTodayTab(): string {
                    })
                    .join('')}
                </div>
-               ${
-                 activeCards.some((c) => c.kind === 'url')
-                   ? `<div class="row" style="gap:6px;flex-wrap:wrap;padding-top:4px">
-                        ${activeCards
-                          .filter((c) => c.kind === 'url')
-                          .map(
-                            (c) =>
-                              `<button type="button" class="route-pill active" data-action="remove-today-url-card" data-card-id="${esc(c.id)}" data-tip="点击移除此自定义卡片">${esc(c.title || '网址')} ×</button>`,
-                          )
-                          .join('')}
-                      </div>`
-                   : ''
-               }
                <div class="row" style="gap:8px;padding-top:6px;border-top:1px solid var(--border-hairline)">
                  <input class="input" id="custom-card-title" style="width:140px;height:30px" placeholder="自定义名称" value="${esc(customCardTitle)}" />
                  <input class="input" id="custom-card-url" style="flex:1;min-width:160px;height:30px" placeholder="https:// 网址链接" value="${esc(customCardUrl)}" />
@@ -2704,17 +2719,29 @@ function renderSiteGlyph(item: LinkItem): string {
   return `<span style="font-size:${ch.length > 1 ? '12.5px' : '15px'};font-weight:600;color:${color}">${esc(ch)}</span>`;
 }
 
-function renderChromeShortcutTile(item: LinkItem): string {
+function renderChromeShortcutTile(
+  item: LinkItem,
+  orderCtx?: { scope: 'pinned' | 'group'; groupTitle?: string; idx: number; total: number },
+): string {
   const targetUrl = item.openUrl || item.url;
   const live = getLiveToolMeta(item.url);
   const mainAction = live
     ? `data-action="goto-live-sec" data-section="${live.section}"${live.focus ? ` data-focus="${live.focus}"` : ''}`
     : `data-action="open-link" data-url="${esc(targetUrl)}"`;
   const tip = (item.description || '').trim() || item.name;
+  const dragAttrs = orderCtx
+    ? `draggable="true" data-drag-kind="campus-tile" data-drag-scope="${orderCtx.scope}" data-drag-group="${esc(orderCtx.groupTitle || '')}" data-drag-url="${esc(item.url)}"`
+    : '';
+  const moveButtons =
+    orderCtx && orderCtx.total > 1
+      ? `<button class="icon-btn chrome-manage-only" data-action="move-campus-tile" data-scope="${orderCtx.scope}" data-group="${esc(orderCtx.groupTitle || '')}" data-url="${esc(item.url)}" data-dir="left" ${orderCtx.idx === 0 ? 'disabled' : ''} data-tip="左移" aria-label="左移">${ico('arrowLeft', 11)}</button>
+         <button class="icon-btn chrome-manage-only" data-action="move-campus-tile" data-scope="${orderCtx.scope}" data-group="${esc(orderCtx.groupTitle || '')}" data-url="${esc(item.url)}" data-dir="right" ${orderCtx.idx === orderCtx.total - 1 ? 'disabled' : ''} data-tip="右移" aria-label="右移">${ico('arrowRight', 11)}</button>`
+      : '';
 
   return `
-    <div class="chrome-tile">
+    <div class="chrome-tile" ${dragAttrs}>
       <div class="chrome-acts">
+        ${moveButtons}
         ${
           live
             ? `<button class="icon-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="打开原网页" aria-label="打开原网页">${ico('arrowUpRight', 12)}</button>`
@@ -2766,7 +2793,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
           matched.length === 0
             ? `<div class="muted" style="padding:14px 0">没有匹配「${esc(linkSearch)}」的网址，可点击右上角「添加网址」加入个人书签</div>`
             : `<div class="chrome-grid" style="padding-top:6px">
-                 ${matched.map(renderChromeShortcutTile).join('')}
+                 ${matched.map((it) => renderChromeShortcutTile(it)).join('')}
                </div>`
         }
       </section>
@@ -2789,7 +2816,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
         ${
           pinnedItems.length > 0
             ? `<div class="chrome-grid">
-                 ${pinnedItems.map(renderChromeShortcutTile).join('')}
+                 ${pinnedItems.map((it, i) => renderChromeShortcutTile(it, { scope: 'pinned', idx: i, total: pinnedItems.length })).join('')}
                </div>`
             : `<div class="surface-soft muted" style="padding:14px 16px">暂未置顶网址，悬停下方任意图标点击星标即可置顶到此处</div>`
         }
@@ -2808,7 +2835,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
                 </div>
                 ${
                   unpinned.length > 0
-                    ? `<div class="chrome-grid">${unpinned.map(renderChromeShortcutTile).join('')}</div>`
+                    ? `<div class="chrome-grid">${unpinned.map((it, i) => renderChromeShortcutTile(it, { scope: 'group', groupTitle: cat.title, idx: i, total: unpinned.length })).join('')}</div>`
                     : `<div class="muted" style="padding:10px 0">暂无未置顶网址，可在添加或编辑网址时归入此分类</div>`
                 }
               </div>
@@ -2818,7 +2845,7 @@ function renderCampusLinksSubView(cp: CampusState): string {
       </section>
 
       <div class="muted" style="text-align:center;padding-top:4px">
-        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 悬停图标或点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可置顶、编辑与删除
+        共收录 <span class="num">${lv.totalCount}</span> 个分类网址 · 可直接拖拽图标调整顺序，点击右上角「${manageLinksMode ? '完成管理' : '管理'}」可编辑、排序与删除
       </div>
     </div>
   `;
@@ -4493,6 +4520,35 @@ async function handleAction(btn: HTMLElement) {
       state.uiPrefs = res.uiPrefs;
       render();
     }
+  } else if (action === 'move-today-card') {
+    const cid = btn.dataset.cardId || '';
+    const dir = btn.dataset.dir === 'left' ? -1 : 1;
+    const cur: TodayCardConfig[] = state.uiPrefs?.todayCards?.length
+      ? [...state.uiPrefs.todayCards]
+      : [
+          { id: 'seats', kind: 'builtin' },
+          { id: 'card', kind: 'builtin' },
+          { id: 'edu', kind: 'builtin' },
+          { id: 'canvas', kind: 'builtin' },
+        ];
+    const idx = cur.findIndex((c) => c.id === cid);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= cur.length) return;
+    const [moved] = cur.splice(idx, 1);
+    cur.splice(nextIdx, 0, moved);
+    state.uiPrefs = { todayCards: cur };
+    render();
+    const res = await callTool('app_save_today_cards', { cards: cur });
+    if (res?.uiPrefs) {
+      state.uiPrefs = res.uiPrefs;
+      render();
+    }
+  } else if (action === 'move-campus-tile') {
+    const scope = (btn.dataset.scope || '') as 'pinned' | 'group';
+    const groupTitle = btn.dataset.group || '';
+    const url = btn.dataset.url || '';
+    const dir = btn.dataset.dir === 'left' ? -1 : 1;
+    await moveCampusTileByDelta(scope, groupTitle, url, dir);
   } else if (action === 'clear-files-search') {
     filesUnitSearch = '';
     render();
@@ -5096,6 +5152,190 @@ root.addEventListener('pointerout', (ev) => {
   for (const item of grid.querySelectorAll<HTMLElement>('.f-tile.spot-item-near')) {
     item.classList.remove('spot-item-near');
   }
+});
+
+// Card & Shortcut Drag-and-Drop Reordering
+async function reorderTodayCards(fromId: string, toId: string) {
+  if (!fromId || !toId || fromId === toId) return;
+  const cur: TodayCardConfig[] = state.uiPrefs?.todayCards?.length
+    ? [...state.uiPrefs.todayCards]
+    : [
+        { id: 'seats', kind: 'builtin' },
+        { id: 'card', kind: 'builtin' },
+        { id: 'edu', kind: 'builtin' },
+        { id: 'canvas', kind: 'builtin' },
+      ];
+  const fromIdx = cur.findIndex((c) => c.id === fromId);
+  const toIdx = cur.findIndex((c) => c.id === toId);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+  const [moved] = cur.splice(fromIdx, 1);
+  cur.splice(toIdx, 0, moved);
+  state.uiPrefs = { todayCards: cur };
+  render();
+  const res = await callTool('app_save_today_cards', { cards: cur });
+  if (res?.uiPrefs) {
+    state.uiPrefs = res.uiPrefs;
+    render();
+  }
+}
+
+async function applyCampusTileOrder(scope: 'pinned' | 'group', groupTitle: string, orderedUrls: string[]) {
+  if (!orderedUrls.length) return;
+  const lv = state.campus?.links;
+  if (lv) {
+    if (scope === 'pinned') {
+      const byUrl = new Map(lv.pinned.map((it) => [it.url, it]));
+      lv.pinned = orderedUrls.map((u) => byUrl.get(u)).filter((x): x is LinkItem => !!x);
+    } else if (scope === 'group') {
+      const cat = lv.categories.find((c) => c.title === groupTitle);
+      if (cat) {
+        const rank = new Map(orderedUrls.map((u, i) => [u, i]));
+        cat.items = [...cat.items].sort((a, b) => {
+          const ra = rank.has(a.url) ? rank.get(a.url)! : 99999;
+          const rb = rank.has(b.url) ? rank.get(b.url)! : 99999;
+          return ra - rb;
+        });
+      }
+    }
+    render();
+  }
+  const res = await callTool('app_bookmark_reorder', { scope, orderedUrls, groupTitle });
+  if (res?.links) {
+    state.campus.links = res.links;
+    render();
+  }
+}
+
+async function moveCampusTileByDelta(scope: 'pinned' | 'group', groupTitle: string, url: string, dir: number) {
+  const lv = state.campus?.links;
+  if (!lv || !url) return;
+  let urls: string[] = [];
+  if (scope === 'pinned') {
+    urls = lv.pinned.map((it) => it.url);
+  } else if (scope === 'group') {
+    const pinnedSet = new Set(lv.pinned.map((it) => it.url));
+    const cat = lv.categories.find((c) => c.title === groupTitle);
+    if (!cat) return;
+    urls = cat.items.filter((it) => !pinnedSet.has(it.url)).map((it) => it.url);
+  }
+  const idx = urls.indexOf(url);
+  const nextIdx = idx + dir;
+  if (idx < 0 || nextIdx < 0 || nextIdx >= urls.length) return;
+  const [moved] = urls.splice(idx, 1);
+  urls.splice(nextIdx, 0, moved);
+  await applyCampusTileOrder(scope, groupTitle, urls);
+}
+
+async function reorderCampusTiles(scope: 'pinned' | 'group', groupTitle: string, fromUrl: string, toUrl: string) {
+  const lv = state.campus?.links;
+  if (!lv || !fromUrl || !toUrl || fromUrl === toUrl) return;
+  let urls: string[] = [];
+  if (scope === 'pinned') {
+    urls = lv.pinned.map((it) => it.url);
+  } else if (scope === 'group') {
+    const pinnedSet = new Set(lv.pinned.map((it) => it.url));
+    const cat = lv.categories.find((c) => c.title === groupTitle);
+    if (!cat) return;
+    urls = cat.items.filter((it) => !pinnedSet.has(it.url)).map((it) => it.url);
+  }
+  const fromIdx = urls.indexOf(fromUrl);
+  const toIdx = urls.indexOf(toUrl);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+  const [moved] = urls.splice(fromIdx, 1);
+  urls.splice(toIdx, 0, moved);
+  await applyCampusTileOrder(scope, groupTitle, urls);
+}
+
+let activeCardDrag:
+  | { kind: 'today-card'; id: string; el: HTMLElement }
+  | { kind: 'campus-tile'; scope: 'pinned' | 'group'; group: string; url: string; el: HTMLElement }
+  | null = null;
+let lastDropEl: HTMLElement | null = null;
+
+function clearDragVisuals() {
+  if (activeCardDrag?.el) activeCardDrag.el.classList.remove('is-dragging');
+  if (lastDropEl) lastDropEl.classList.remove('is-drop-target');
+  activeCardDrag = null;
+  lastDropEl = null;
+}
+
+root.addEventListener('dragstart', (ev) => {
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-drag-kind]');
+  if (!target) return;
+  hideTooltip();
+  const kind = target.dataset.dragKind;
+  if (kind === 'today-card') {
+    const id = target.dataset.cardId || '';
+    if (!id) return;
+    activeCardDrag = { kind: 'today-card', id, el: target };
+  } else if (kind === 'campus-tile') {
+    const scope = (target.dataset.dragScope || '') as 'pinned' | 'group';
+    const url = target.dataset.dragUrl || '';
+    const group = target.dataset.dragGroup || '';
+    if (!scope || !url) return;
+    activeCardDrag = { kind: 'campus-tile', scope, group, url, el: target };
+  } else {
+    return;
+  }
+  target.classList.add('is-dragging');
+  if (ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = 'move';
+    try {
+      ev.dataTransfer.setData('text/plain', kind);
+    } catch {
+      // ignore
+    }
+  }
+});
+
+root.addEventListener('dragover', (ev) => {
+  if (!activeCardDrag) return;
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-drag-kind]');
+  if (!target || target === activeCardDrag.el) {
+    if (lastDropEl) {
+      lastDropEl.classList.remove('is-drop-target');
+      lastDropEl = null;
+    }
+    return;
+  }
+  const kind = target.dataset.dragKind;
+  if (kind !== activeCardDrag.kind) return;
+  if (
+    activeCardDrag.kind === 'campus-tile' &&
+    (target.dataset.dragScope !== activeCardDrag.scope || (target.dataset.dragGroup || '') !== activeCardDrag.group)
+  ) {
+    return;
+  }
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  if (lastDropEl && lastDropEl !== target) lastDropEl.classList.remove('is-drop-target');
+  target.classList.add('is-drop-target');
+  lastDropEl = target;
+});
+
+root.addEventListener('drop', (ev) => {
+  if (!activeCardDrag) return;
+  const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-drag-kind]');
+  const drag = activeCardDrag;
+  clearDragVisuals();
+  if (!target || target === drag.el) return;
+  if (target.dataset.dragKind !== drag.kind) return;
+  ev.preventDefault();
+  if (drag.kind === 'today-card') {
+    const toId = target.dataset.cardId || '';
+    void reorderTodayCards(drag.id, toId);
+  } else if (drag.kind === 'campus-tile') {
+    const toScope = target.dataset.dragScope || '';
+    const toGroup = target.dataset.dragGroup || '';
+    const toUrl = target.dataset.dragUrl || '';
+    if (toScope === drag.scope && toGroup === drag.group && toUrl) {
+      void reorderCampusTiles(drag.scope, drag.group, drag.url, toUrl);
+    }
+  }
+});
+
+root.addEventListener('dragend', () => {
+  clearDragVisuals();
 });
 
 // Bottom Sheet 1:1 Pointer Drag-to-Dismiss (<= 600px)

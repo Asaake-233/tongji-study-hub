@@ -919,10 +919,44 @@ const html = `<!doctype html>
       opacity: 0; pointer-events: none;
       transition: opacity 130ms var(--ease);
     }
+    .dir-managing .chrome-acts { justify-content: center; gap: 0; }
+    .chrome-acts .icon-btn { width: 22px; height: 22px; }
     .chrome-tile:hover .chrome-acts,
     .chrome-tile:has(:focus-visible) .chrome-acts,
     .dir-managing .chrome-acts { opacity: 1; pointer-events: auto; }
     @media (hover: none) { .chrome-acts { opacity: 1; pointer-events: auto; } }
+
+    .chrome-tile.is-dragging, .gb-item.is-dragging, .order-chip.is-dragging {
+      opacity: 0.38; transform: scale(0.95);
+    }
+    .chrome-tile.is-drop-target, .gb-item.is-drop-target, .order-chip.is-drop-target {
+      background: var(--accent-soft);
+      box-shadow: inset 0 0 0 1.5px var(--accent);
+    }
+    .gb-item[draggable="true"] { cursor: grab; }
+    .gb-item[draggable="true"]:active { cursor: grabbing; }
+
+    .order-chip {
+      height: 28px; padding: 0 6px 0 10px; border-radius: 980px;
+      background: var(--bg-surface);
+      box-shadow: inset 0 0 0 1px var(--border-hairline);
+      color: var(--text-primary);
+      font-size: 12.5px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 4px;
+      cursor: grab; user-select: none;
+      transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease), opacity 140ms var(--ease), transform 140ms var(--ease);
+    }
+    .order-chip:hover { background: var(--bg-glass-hover); }
+    .order-chip:active { cursor: grabbing; }
+    .order-chip-btn {
+      width: 20px; height: 20px; border-radius: 999px; border: none;
+      background: transparent; color: var(--text-muted);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; padding: 0;
+      transition: background-color 120ms var(--ease), color 120ms var(--ease);
+    }
+    .order-chip-btn:hover:not(:disabled) { background: var(--bg-glass-hover); color: var(--text-primary); }
+    .order-chip-btn:disabled { opacity: 0.28; cursor: default; }
 
     .route-pill {
       height: 26px; padding: 0 10px; border-radius: 980px; border: none;

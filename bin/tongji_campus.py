@@ -854,6 +854,60 @@ def toggle_pin_bookmark(url: str) -> dict[str, Any]:
     return get_links_view()
 
 
+def reorder_bookmarks(scope: str, ordered_urls: list[str], group_title: str = "") -> dict[str, Any]:
+    """Reorder pinned bookmarks or bookmarks within a specific category."""
+    scope = (scope or "").strip().lower()
+    clean_urls: list[str] = []
+    seen: set[str] = set()
+    for u in ordered_urls or []:
+        s = str(u or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            clean_urls.append(s)
+    if not clean_urls:
+        return get_links_view()
+
+    bm = _load_bookmarks_doc()
+    if scope == "pinned":
+        existing = list(bm.get("pinnedUrls") or [])
+        existing_set = set(existing)
+        new_pinned = [u for u in clean_urls if u in existing_set]
+        new_set = set(new_pinned)
+        for u in existing:
+            if u not in new_set:
+                new_pinned.append(u)
+        bm["pinnedUrls"] = new_pinned
+        _atomic_write_json(BOOKMARKS_FILE, bm)
+        return get_links_view()
+
+    if scope == "group":
+        target_group = (group_title or "").strip()
+        if not target_group:
+            raise ValueError("缺少分类名称")
+        default_grp = (bm["categories"][0].get("title") if bm.get("categories") else None) or "校园服务"
+        links = list(bm.get("links") or [])
+        slot_indices: list[int] = []
+        group_items: list[dict[str, Any]] = []
+        for idx, raw in enumerate(links):
+            grp = (raw.get("group") or default_grp).strip() or default_grp
+            if grp == target_group:
+                slot_indices.append(idx)
+                group_items.append(raw)
+        if not group_items:
+            return get_links_view()
+        rank = {u: i for i, u in enumerate(clean_urls)}
+        # Items present in ordered_urls come first in that exact order; others preserve relative order
+        indexed = list(enumerate(group_items))
+        indexed.sort(key=lambda pair: (0, rank[pair[1].get("url", "")]) if pair[1].get("url", "") in rank else (1, pair[0]))
+        for slot_idx, (_, item) in zip(slot_indices, indexed):
+            links[slot_idx] = item
+        bm["links"] = links
+        _atomic_write_json(BOOKMARKS_FILE, bm)
+        return get_links_view()
+
+    raise ValueError(f"不支持的排序范围: {scope}")
+
+
 # ---------- Campus Live Cache & Queries ----------
 
 def _empty_campus_cache() -> dict[str, Any]:
