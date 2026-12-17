@@ -366,7 +366,7 @@ const NB_PROMPTS = [
   },
   {
     id: 'nb-consistency',
-    title: '论文与 PPT 一致性核查（答辩前）',
+    title: '论文与 PPT 一致性核查（TJPT/PT 答辩前）',
     text: '请交叉比对本笔记本中的“研究报告/学术重写稿”与“PPT讲稿/选题报告”，列出所有不一致之处：1) 实验参数、测量数值、不确定度或公式符号前后不统一的地方；2) PPT 出现但论文未充分论证的结论；3) 提出 5 个评委最可能追问的细节问题。',
   },
   {
@@ -445,7 +445,7 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let toastExitTimer: ReturnType<typeof setTimeout> | null = null;
 
 type LiveSection = 'canvas' | 'timetable' | 'library' | 'life';
-type WorkflowFocus = 'wf-01' | 'wf-02' | 'wf-03' | 'wf-04' | 'all-prompts';
+type WorkflowFocus = 'wf-01' | 'wf-02' | 'all-prompts';
 
 const TAB_ORDER: Record<Tab, number> = {
   today: 0,
@@ -3250,7 +3250,7 @@ function renderFilesTab(): string {
 // ==================== TAB 4: 工作流 ====================
 
 interface WorkflowDef {
-  id: 'wf-01' | 'wf-02' | 'wf-03' | 'wf-04';
+  id: 'wf-01' | 'wf-02';
   tabLabel: string;
   title: string;
   subtitle: string;
@@ -3263,58 +3263,30 @@ interface WorkflowDef {
 const WORKFLOW_DEFS: WorkflowDef[] = [
   {
     id: 'wf-01',
-    tabLabel: 'WF-01 知识求解',
-    title: 'WF-01 · 知识吸收与求解流',
-    subtitle: '适用：微积分 / 线性代数 / 大学物理 / 编程与数据分析 / 学科竞赛',
-    tag: '直接出完整解答与验算',
-    promptKeys: ['01_'],
-    nbIds: ['nb-audio', 'nb-qa', 'nb-exam'],
+    tabLabel: 'WF-01 日常学习与开发',
+    title: 'WF-01 · 日常学习与开发流',
+    subtitle: '适用：课程作业 / 实验报告 / 文档写作 / study-hub 与日常代码开发',
+    tag: 'Antigravity 一站解决',
+    promptKeys: ['01_', '05_', '06_'],
+    nbIds: [],
     steps: [
-      ['资料 → NotebookLM', '将讲义与资料整理至 01 资料 Sources，确认清单打包传 NotebookLM 零幻觉溯源问答。'],
-      ['DSH 低成本主力推演', '数理推导与一题多解交给 DSH 直接给出完整解答步骤（仅要求提示时才切换启发）。'],
-      ['Antigravity / Codex 验算', 'Antigravity 用 Python SymPy 与数值硬验算并沉淀错题草稿；复杂代码 Bug 叫 Codex。'],
+      ['随手输入', '课件放 01 资料，iPad 课堂/刷题笔记留在 GoodNotes，按需再导出发给 Mac。'],
+      ['Antigravity 一站解决', '直接给出完整解答、代码、成稿与 Python 硬验算（仅超长推导/疑难 Bug 按需切 DSH/Codex）。'],
+      ['人工审批收件箱', '00 收件箱 Inbox 扫描出《拟移动清单》，经你批准后再移动；说“记住”才存经验。'],
     ],
   },
   {
     id: 'wf-02',
-    tabLabel: 'WF-02 实验与竞赛',
-    title: 'WF-02 · 实验建模与竞赛冲刺流',
-    subtitle: '适用：物理学术竞赛 / 数学建模 / 大学物理实验 / 科研项目',
-    tag: 'Git 快照与团队防覆盖',
+    tabLabel: 'WF-02 竞赛与团队冲刺',
+    title: 'WF-02 · 竞赛与团队冲刺流',
+    subtitle: '适用：MCM 数模 / TJPT 光谱仪 / 物理实验 / 多人科研协作',
+    tag: 'Git 快照 + 团队防覆盖',
     promptKeys: ['02_', '03_', '04_'],
-    nbIds: ['nb-consistency', 'nb-qa'],
+    nbIds: [],
     steps: [
-      ['NotebookLM + AI Studio', 'NotebookLM 锁死参考文献（拒绝编造）；AI Studio 看实验视频/光谱图诊断误差源。'],
-      ['DSH + Codex + Git 快照', '改前先存本地 Git 快照；DSH 推模型，Codex 攻核心算法与排错，Antigravity 编译 LaTeX。'],
-      ['AI Studio 终审与队友同步', '队友压缩包先放 00 收件箱 Inbox 比对再合入；终稿 PDF 丢 AI Studio 按评委标准打分。'],
-    ],
-  },
-  {
-    id: 'wf-03',
-    tabLabel: 'WF-03 文档审阅',
-    title: 'WF-03 · 文档写作与多模态审阅流',
-    subtitle: '适用：Word / LaTeX / PPT 交付 / 通识思政 / 英语 / 生涯规划 / 奖学金',
-    tag: '直接出成稿供审核',
-    promptKeys: ['05_', '06_'],
-    nbIds: ['nb-consistency', 'nb-audio'],
-    steps: [
-      ['DSH 初稿润色', '低成本完成中文长文、奖学金陈述或汇报文书初稿与多轮语言润色。'],
-      ['Antigravity 官方模板排版', '检索 70 AI配置 Config/templates/ 官方模板，生成 Word / PPT / LaTeX PDF（版本号递增）。'],
-      ['AI Studio 终审与防泄密', '剔除 _private 与 [LOCAL] 后进 AI Studio 评委终审；需背诵顺稿再进 NotebookLM。'],
-    ],
-  },
-  {
-    id: 'wf-04',
-    tabLabel: 'WF-04 收件箱维护',
-    title: 'WF-04 · 收件箱整理与行政工具流',
-    subtitle: '适用：00 收件箱 Inbox 归类 / 校园与个人事务 / 开发项目与 AI 配置维护',
-    tag: '全程本地自动化',
-    promptKeys: [],
-    nbIds: ['nb-qa'],
-    steps: [
-      ['00 收件箱暂存与扫描', '微信/QQ/企微/网页下载文件先放 00 收件箱 Inbox，扫描生成《拟移动清单》确认后归位。'],
-      ['Antigravity + Codex 闭环', '校园事务 Excel 统计与开发项目全程本地闭环；关键重构叫 Codex 独立审计并留 Git 快照。'],
-      ['跨端状态卡无缝接力', '切换 DSH 或 Codex 时更新 TASK_CARD.md，零背景重复直接续接任务。'],
+      ['改前 Git 快照', '每次大改代码、LaTeX 或合入队友文件前先留本地 Git 快照防改崩。'],
+      ['建模 · 绘图 · LaTeX', 'Antigravity 主控绘图与编译（按需叫 DSH 推公式 / Codex 攻核心算法），iPad 随航看成品。'],
+      ['防覆盖与版本号交付', '队友文件先放 01 资料/team_incoming/ 比对再合入；交付物递增 _v1/_v2，无出处标【待核验】。'],
     ],
   },
 ];
@@ -3516,18 +3488,18 @@ function renderFocusedWorkflow(wf: WorkflowDef): string {
             )
             .join('')}
           ${
-            wf.id === 'wf-04'
+            wf.id === 'wf-01'
               ? `<div class="ed-row">
                    <div style="min-width:0;flex:1">
-                     <div class="ed-title">00 收件箱 Inbox 智能扫描与归位</div>
-                     <div class="ed-sub">跳转到「维护」页，一键扫描拟移动文件清单并确认整理</div>
+                     <div class="ed-title">00 收件箱 Inbox 扫描与人工审批归位</div>
+                     <div class="ed-sub">跳转到「维护」页，先扫描《拟移动清单》经你批准后再整理</div>
                    </div>
                    <button class="text-link" data-action="tab" data-tab="maintenance">前往收件箱 ${ico('chevronRight', 13)}</button>
                  </div>`
               : ''
           }
           ${
-            matchedPrompts.length === 0 && matchedNb.length === 0 && quickItems.length === 0 && wf.id !== 'wf-04'
+            matchedPrompts.length === 0 && matchedNb.length === 0 && quickItems.length === 0 && wf.id !== 'wf-01'
               ? `<div class="muted" style="padding:12px 0">当前工作流暂无配套条目，点击右上角「+ 添加入口」可关联模板或新建快捷提示词</div>`
               : ''
           }

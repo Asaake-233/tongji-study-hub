@@ -5,7 +5,7 @@ Exposes the unified 5-tab daily study dashboard (`今日 | 校园 | 文件 | 工
 - Tongji 48+ customizable campus & academic bookmarks
 - Live read-only Tongji queries (Canvas, 1系统, Library, Seats, Campus Card) via persistent local Chrome profile
 - Incremental Canvas course & assignment sync into ~/Documents/10 课程 Courses/
-- Documents 4-layer file manager, 00 收件箱 Inbox triage, Git snapshots, and WF-01~04 + NotebookLM / AI Studio bridge.
+- Documents 4-layer file manager, 00 收件箱 Inbox triage, Git snapshots, and streamlined WF-01~02 workflows.
 
 Zero third-party Python dependencies; speaks newline-delimited JSON-RPC 2.0 over stdio.
 """
