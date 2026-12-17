@@ -998,7 +998,20 @@
       max-width: 100%; overflow-x: auto; scrollbar-width: none;
     }
     .layer-tabs .sub-nav::-webkit-scrollbar { display: none; }
-    .finder-table { display: flex; flex-direction: column; min-width: 0; }
+    .files-pane {
+      display: flex; flex-direction: column; gap: 18px; min-width: 0;
+      height: clamp(360px, 68vh, 520px);
+    }
+    .files-pane > :not(.finder-table) { flex-shrink: 0; }
+    @media (max-width: 820px) {
+      .files-pane { height: auto; }
+      .finder-table { max-height: 360px; }
+    }
+    .finder-table {
+      display: flex; flex-direction: column; min-width: 0;
+      flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+      padding: 0 6px;
+    }
     .finder-row {
       display: grid; grid-template-columns: minmax(0, 1fr) 164px 76px; align-items: center; gap: 12px;
       padding: 10px 6px; margin: 0 -6px;
@@ -1006,6 +1019,7 @@
       font-size: 13.5px; transition: background-color 140ms var(--ease);
     }
     .finder-row.header {
+      position: sticky; top: 0; z-index: 2; background: var(--bg-canvas);
       font-size: 11.5px; color: var(--text-muted); padding: 4px 6px 8px;
       border-bottom-color: var(--border-section); border-radius: 0;
     }
@@ -1018,6 +1032,7 @@
     .finder-footer {
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
       padding-top: 12px; border-top: 1px solid var(--border-section); font-size: 12px;
+      margin-top: auto; flex-shrink: 0;
     }
 
     /* Workflows Scheme 1: Focus Stepper */
@@ -2766,7 +2781,7 @@ container holding the app. Specify either width or maxWidth, and either height o
     `}return`
     <div class="layout">
       <div class="side-rail">${n}</div>
-      <div class="stack-lg">${s}</div>
+      <div class="files-pane">${s}</div>
     </div>
   `}var x$=[{id:"wf-01",tabLabel:"WF-01 \u65E5\u5E38\u5B66\u4E60\u4E0E\u5F00\u53D1",title:"WF-01 \xB7 \u65E5\u5E38\u5B66\u4E60\u4E0E\u5F00\u53D1\u6D41",subtitle:"\u9002\u7528\uFF1A\u8BFE\u7A0B\u4F5C\u4E1A / \u5B9E\u9A8C\u62A5\u544A / \u6587\u6863\u5199\u4F5C / study-hub \u4E0E\u65E5\u5E38\u4EE3\u7801\u5F00\u53D1",tag:"Antigravity \u4E00\u7AD9\u89E3\u51B3",promptKeys:["01_","05_","06_"],nbIds:[],steps:[["\u968F\u624B\u8F93\u5165","\u8BFE\u4EF6\u653E 01 \u8D44\u6599\uFF0CiPad \u8BFE\u5802/\u5237\u9898\u7B14\u8BB0\u7559\u5728 GoodNotes\uFF0C\u6309\u9700\u518D\u5BFC\u51FA\u53D1\u7ED9 Mac\u3002"],["Antigravity \u4E00\u7AD9\u89E3\u51B3","\u76F4\u63A5\u7ED9\u51FA\u5B8C\u6574\u89E3\u7B54\u3001\u4EE3\u7801\u3001\u6210\u7A3F\u4E0E Python \u786C\u9A8C\u7B97\uFF08\u4EC5\u8D85\u957F\u63A8\u5BFC/\u7591\u96BE Bug \u6309\u9700\u5207 DSH/Codex\uFF09\u3002"],["\u4EBA\u5DE5\u5BA1\u6279\u6536\u4EF6\u7BB1","00 \u6536\u4EF6\u7BB1 Inbox \u626B\u63CF\u51FA\u300A\u62DF\u79FB\u52A8\u6E05\u5355\u300B\uFF0C\u7ECF\u4F60\u6279\u51C6\u540E\u518D\u79FB\u52A8\uFF1B\u8BF4\u201C\u8BB0\u4F4F\u201D\u624D\u5B58\u7ECF\u9A8C\u3002"]]},{id:"wf-02",tabLabel:"WF-02 \u7ADE\u8D5B\u4E0E\u56E2\u961F\u51B2\u523A",title:"WF-02 \xB7 \u7ADE\u8D5B\u4E0E\u56E2\u961F\u51B2\u523A\u6D41",subtitle:"\u9002\u7528\uFF1AMCM \u6570\u6A21 / TJPT \u5149\u8C31\u4EEA / \u7269\u7406\u5B9E\u9A8C / \u591A\u4EBA\u79D1\u7814\u534F\u4F5C",tag:"Git \u5FEB\u7167 + \u56E2\u961F\u9632\u8986\u76D6",promptKeys:["02_","03_","04_"],nbIds:[],steps:[["\u6539\u524D Git \u5FEB\u7167","\u6BCF\u6B21\u5927\u6539\u4EE3\u7801\u3001LaTeX \u6216\u5408\u5165\u961F\u53CB\u6587\u4EF6\u524D\u5148\u7559\u672C\u5730 Git \u5FEB\u7167\u9632\u6539\u5D29\u3002"],["\u5EFA\u6A21 \xB7 \u7ED8\u56FE \xB7 LaTeX","Antigravity \u4E3B\u63A7\u7ED8\u56FE\u4E0E\u7F16\u8BD1\uFF08\u6309\u9700\u53EB DSH \u63A8\u516C\u5F0F / Codex \u653B\u6838\u5FC3\u7B97\u6CD5\uFF09\uFF0CiPad \u968F\u822A\u770B\u6210\u54C1\u3002"],["\u9632\u8986\u76D6\u4E0E\u7248\u672C\u53F7\u4EA4\u4ED8","\u961F\u53CB\u6587\u4EF6\u5148\u653E 01 \u8D44\u6599/team_incoming/ \u6BD4\u5BF9\u518D\u5408\u5165\uFF1B\u4EA4\u4ED8\u7269\u9012\u589E _v1/_v2\uFF0C\u65E0\u51FA\u5904\u6807\u3010\u5F85\u6838\u9A8C\u3011\u3002"]]}];function Hz(){let e=$.prompts.find(r=>r.id===tr)||$.prompts[0],t=$.nbPrompts||[];return`
     <div class="layout">

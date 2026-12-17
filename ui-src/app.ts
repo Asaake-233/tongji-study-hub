@@ -3238,7 +3238,7 @@ function renderFilesTab(): string {
   return `
     <div class="layout">
       <div class="side-rail">${sidebarHtml}</div>
-      <div class="stack-lg">${mainHtml}</div>
+      <div class="files-pane">${mainHtml}</div>
     </div>
   `;
 }

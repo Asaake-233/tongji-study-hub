@@ -1025,7 +1025,20 @@ const html = `<!doctype html>
       max-width: 100%; overflow-x: auto; scrollbar-width: none;
     }
     .layer-tabs .sub-nav::-webkit-scrollbar { display: none; }
-    .finder-table { display: flex; flex-direction: column; min-width: 0; }
+    .files-pane {
+      display: flex; flex-direction: column; gap: 18px; min-width: 0;
+      height: clamp(360px, 68vh, 520px);
+    }
+    .files-pane > :not(.finder-table) { flex-shrink: 0; }
+    @media (max-width: 820px) {
+      .files-pane { height: auto; }
+      .finder-table { max-height: 360px; }
+    }
+    .finder-table {
+      display: flex; flex-direction: column; min-width: 0;
+      flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+      padding: 0 6px;
+    }
     .finder-row {
       display: grid; grid-template-columns: minmax(0, 1fr) 164px 76px; align-items: center; gap: 12px;
       padding: 10px 6px; margin: 0 -6px;
@@ -1033,6 +1046,7 @@ const html = `<!doctype html>
       font-size: 13.5px; transition: background-color 140ms var(--ease);
     }
     .finder-row.header {
+      position: sticky; top: 0; z-index: 2; background: var(--bg-canvas);
       font-size: 11.5px; color: var(--text-muted); padding: 4px 6px 8px;
       border-bottom-color: var(--border-section); border-radius: 0;
     }
@@ -1045,6 +1059,7 @@ const html = `<!doctype html>
     .finder-footer {
       display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
       padding-top: 12px; border-top: 1px solid var(--border-section); font-size: 12px;
+      margin-top: auto; flex-shrink: 0;
     }
 
     /* Workflows Scheme 1: Focus Stepper */
