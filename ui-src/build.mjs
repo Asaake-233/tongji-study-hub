@@ -865,10 +865,13 @@ const html = `<!doctype html>
     .chrome-tile {
       position: relative;
       display: flex; flex-direction: column; align-items: center; text-align: center;
-      gap: 8px; padding: 28px 8px 12px;
+      gap: 8px; padding: 16px 8px 12px;
       border-radius: 14px; background: transparent; border: none;
-      transition: background-color 150ms var(--ease), transform 150ms var(--ease);
+      transition: background-color 150ms var(--ease), transform 150ms var(--ease), padding 150ms var(--ease);
     }
+    .dir-managing .chrome-tile { padding-top: 30px; }
+    .chrome-manage-only { display: none; }
+    .dir-managing .chrome-manage-only { display: inline-flex; }
     .chrome-tile:hover {
       background: var(--bg-glass);
       transform: translateY(-2px);

@@ -911,14 +911,23 @@ function positionAndShowTooltip(target: HTMLElement) {
   if (!tip) return;
   tooltipRoot.textContent = tip;
   tooltipRoot.setAttribute('aria-hidden', 'false');
-  const rect = target.getBoundingClientRect();
+  const anchor = target.classList.contains('chrome-tile-main') ? target.closest<HTMLElement>('.chrome-tile') || target : target;
+  const rect = anchor.getBoundingClientRect();
   const tipW = tooltipRoot.offsetWidth || 120;
   const tipH = tooltipRoot.offsetHeight || 28;
   let left = rect.left + rect.width / 2 - tipW / 2;
   left = Math.max(8, Math.min(window.innerWidth - tipW - 8, left));
-  let top = rect.top - tipH - 8;
-  if (top < 8) {
-    top = Math.min(window.innerHeight - tipH - 8, rect.bottom + 8);
+  let top: number;
+  if (target.dataset.tipPlacement === 'bottom') {
+    top = rect.bottom + 6;
+    if (top + tipH > window.innerHeight - 8) {
+      top = Math.max(8, rect.top - tipH - 6);
+    }
+  } else {
+    top = rect.top - tipH - 8;
+    if (top < 8) {
+      top = Math.min(window.innerHeight - tipH - 8, rect.bottom + 8);
+    }
   }
   tooltipRoot.style.left = `${Math.round(left)}px`;
   tooltipRoot.style.top = `${Math.round(top)}px`;
@@ -2701,31 +2710,27 @@ function renderChromeShortcutTile(item: LinkItem): string {
   const mainAction = live
     ? `data-action="goto-live-sec" data-section="${live.section}"${live.focus ? ` data-focus="${live.focus}"` : ''}`
     : `data-action="open-link" data-url="${esc(targetUrl)}"`;
-  const tip = live
-    ? `${item.description || item.name}（点击进入${live.label}实时工具，右上角可直开网页）`
-    : item.description
-      ? `${item.description} (${item.url})`
-      : item.url;
+  const tip = (item.description || '').trim() || item.name;
 
   return `
     <div class="chrome-tile">
       <div class="chrome-acts">
         ${
           live
-            ? `<button class="icon-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="在浏览器打开原网页" aria-label="打开网页">${ico('arrowUpRight', 12)}</button>`
+            ? `<button class="icon-btn" data-action="open-link" data-url="${esc(targetUrl)}" data-tip="打开原网页" aria-label="打开原网页">${ico('arrowUpRight', 12)}</button>`
             : ''
         }
         <button class="icon-btn ${item.pinned ? 'pinned' : ''}" data-action="pin-bookmark" data-url="${esc(item.url)}" data-tip="${item.pinned ? '取消置顶' : '置顶到常用'}" aria-label="${item.pinned ? '取消置顶' : '置顶'}">
           ${item.pinned ? ico('starFilled', 12) : ico('star', 12)}
         </button>
-        <button class="icon-btn" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
+        <button class="icon-btn chrome-manage-only" data-action="edit-bookmark" data-id="${esc(item.id)}" data-url="${esc(item.url)}" data-name="${esc(item.name)}" data-desc="${esc(item.description)}" data-group="${esc(item.groupTitle || '')}" data-pinned="${item.pinned ? 'true' : 'false'}" data-tip="编辑此网址" aria-label="编辑此网址">
           ${ico('edit', 12)}
         </button>
-        <button class="icon-btn" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
+        <button class="icon-btn chrome-manage-only" data-action="ask-remove-bookmark" data-url="${esc(item.url)}" data-id="${esc(item.id)}" data-name="${esc(item.name)}" data-tip="删除此网址" aria-label="删除此网址">
           ${ico('x', 12)}
         </button>
       </div>
-      <button class="chrome-tile-main" ${mainAction} data-tip="${esc(tip)}">
+      <button class="chrome-tile-main" ${mainAction} data-tip="${esc(tip)}" data-tip-placement="bottom">
         <div class="chrome-icon-wrap">
           <div class="chrome-circle">${renderSiteGlyph(item)}</div>
           ${live ? `<span class="chrome-live-dot" aria-hidden="true"></span>` : ''}
