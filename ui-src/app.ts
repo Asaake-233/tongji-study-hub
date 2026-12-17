@@ -1291,7 +1291,7 @@ function renderOverlay(autoFocus = false) {
             <button class="modal-close" type="button" data-action="close-overlay" aria-label="关闭">${ico('x', 15)}</button>
           </div>
           <div class="modal-body">
-            <div class="secondary">清除后不影响已同步至 Documents 的课程课件与个人文件；下次查询课表、Canvas 或一卡通时需重新扫码登录。</div>
+            <div class="secondary">清除后不影响 Documents 里的本地课程资料与个人文件；下次查询课表、Canvas 或一卡通时需重新扫码登录。</div>
           </div>
           <div class="modal-foot">
             <button class="btn" type="button" data-action="close-overlay">取消</button>
@@ -3135,14 +3135,6 @@ function renderFilesTab(): string {
         <div class="row" style="max-width:100%">
           <button class="pill-btn" data-action="open-finder" data-path="${esc(d.id)}">${ico('folder', 13)}<span>Finder</span></button>
           ${
-            matchedCanvas
-              ? `<button class="pill-btn" data-action="sync-canvas-course" data-course-id="${matchedCanvas.id}" data-course-name="${esc(matchedCanvas.name)}" data-target-unit="${esc(d.id)}" data-download="true" data-stay="files" ${busy ? 'disabled' : ''}>
-                   ${ico('refresh', 13)}
-                   <span>同步 Canvas</span>
-                 </button>`
-              : ''
-          }
-          ${
             isGitUnit
               ? `<button class="pill-btn" data-action="git-snapshot" data-unit="${esc(d.id)}" ${busy ? 'disabled' : ''}>${ico('git', 13)}<span>Git 快照</span></button>`
               : ''
@@ -3278,7 +3270,7 @@ const WORKFLOW_DEFS: WorkflowDef[] = [
     promptKeys: ['01_'],
     nbIds: ['nb-audio', 'nb-qa', 'nb-exam'],
     steps: [
-      ['Canvas → NotebookLM', '从 Canvas 同步课件至 01 资料 Sources，确认清单打包传 NotebookLM 零幻觉溯源问答。'],
+      ['资料 → NotebookLM', '将讲义与资料整理至 01 资料 Sources，确认清单打包传 NotebookLM 零幻觉溯源问答。'],
       ['DSH 低成本主力推演', '数理推导与一题多解交给 DSH 直接给出完整解答步骤（仅要求提示时才切换启发）。'],
       ['Antigravity / Codex 验算', 'Antigravity 用 Python SymPy 与数值硬验算并沉淀错题草稿；复杂代码 Bug 叫 Codex。'],
     ],

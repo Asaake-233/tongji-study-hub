@@ -8,11 +8,11 @@ DSH 版面板插件见 [tongji-campus-assistant](https://github.com/Asaake-233/t
 
 | 页面 | 内容 |
 |---|---|
-| 今日 | 课表、Canvas 近期作业、活跃课程目录、图书馆空位与一卡通余额 |
-| 校园 | 39 个校园网址（置顶、搜索、删除均需确认）与 Canvas / 课表 / 图书馆 / 座位 / 一卡通实时查询 |
-| 文件 | Documents 四层目录（资料、工作区、成品、构建）、NotebookLM 打包、Git 快照 |
-| 工作流 | 4 套学习工作流与配套 AI Studio、NotebookLM 提示词 |
-| 维护 | 收件箱归类、登录态管理、构建缓存清理 |
+| 今日 | 可自定义增删与拖拽排序的顶部指标/网址卡片、今日课表、Canvas 近期作业与活跃课程目录 |
+| 校园 | 7 大可自定义分类的 Chrome 风格圆形图标卡片（本地缓存站点图标、支持拖拽与按钮排序、置顶去重），并将 Canvas 课程列表 / 1系统课表与公告 / 图书馆 / 空间座位 / 一卡通实时查询整合至对应卡片 |
+| 文件 | Documents 目录实时搜索与四层目录（资料、工作区、成品、构建）、NotebookLM 打包、Git 快照 |
+| 工作流 | 4 套学习工作流与支持可视化增删改的 AI Studio 角色模板、NotebookLM 提示词与快捷入口 |
+| 维护 | 收件箱归类、统一认证登录态管理、构建缓存清理 |
 
 界面使用同济大学官方矢量校徽，深浅色自动跟随宿主。登录在本机独立 Chrome 中扫码完成，Cookie 只保存在 `~/.gemini/antigravity/plugin_data/study-hub/`，不进入仓库。
 
@@ -36,7 +36,7 @@ cd ~/.gemini/config/plugins/study-hub/bin/tongji-engine && npm install --omit=de
 ```
 Documents/
 ├── 00 收件箱 Inbox/          待整理文件，维护页扫描后按关键词归位
-├── 10 课程 Courses/<课程>/   Canvas 同步的目标
+├── 10 课程 Courses/<课程>/   课程资料与作业目录
 ├── 20 书库与自学 Library/
 ├── 30 竞赛 Competitions/
 ├── 40 科研 Research/
