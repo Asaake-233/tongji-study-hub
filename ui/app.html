@@ -1030,10 +1030,16 @@
       .finder-layer-col { display: none; }
     }
     .finder-footer {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap;
       padding-top: 12px; border-top: 1px solid var(--border-section); font-size: 12px;
       margin-top: auto; flex-shrink: 0;
     }
+    .finder-footer-info {
+      display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .finder-footer-info > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .finder-footer .text-link { flex-shrink: 0; white-space: nowrap; }
 
     /* Workflows Scheme 1: Focus Stepper */
     .wf-bar {
@@ -2765,13 +2771,11 @@ container holding the app. Specify either width or maxWidth, and either height o
              </div>`:""}
 
       <div class="finder-footer">
-        <div class="row" style="gap:10px">
-          ${u?`<span class="row" style="gap:6px;color:var(--green)">
+        <div class="finder-footer-info">
+          ${u?`<span class="row" style="gap:6px;color:var(--green);min-width:0">
                    ${P("shield",14)}
-                   <span>\u9690\u79C1\u8FC7\u6EE4\u5DF2\u5C31\u7EEA\uFF1A\u53EF\u76F4\u4F20 <span class="num">${a.notebooklm.directCount}</span> \u6E90 (<span class="num">${a.notebooklm.totalMb}</span> MB)${(a.notebooklm.skippedPrivate||0)>0?`\uFF0C\u5DF2\u6392\u9664 ${a.notebooklm.skippedPrivate} \u4E2A\u9690\u79C1\u9879`:"\uFF0C\u5DF2\u9694\u79BB _private \u4E0E [LOCAL]"}</span>
-                 </span>
-                 ${a.notebooklm.officeCount>0?`<span class="badge amber num">\u53E6\u6709 ${a.notebooklm.officeCount} \u4E2A Office \u6587\u6863\u5EFA\u8BAE\u8F6C PDF</span>`:""}
-                 ${a.notebooklm.overLimit?'<span class="badge amber">\u8D85\u8FC7 50 \u6E90\u4E0A\u9650</span>':""}`:`<span class="muted">\u5171 <span class="num">${m}</span> \u9879\u672C\u5730\u6587\u4EF6</span>`}
+                   <span style="overflow:hidden;text-overflow:ellipsis">\u9690\u79C1\u8FC7\u6EE4\u5DF2\u5C31\u7EEA\uFF1A\u53EF\u76F4\u4F20 <span class="num">${a.notebooklm.directCount}</span> \u6E90 (<span class="num">${a.notebooklm.totalMb}</span> MB)${(a.notebooklm.skippedPrivate||0)>0?`\uFF0C\u5DF2\u6392\u9664 ${a.notebooklm.skippedPrivate} \u4E2A\u9690\u79C1\u9879`:"\uFF0C\u5DF2\u9694\u79BB _private \u4E0E [LOCAL]"}</span>
+                 </span>`:`<span class="muted">\u5171 <span class="num">${m}</span> \u9879\u672C\u5730\u6587\u4EF6</span>`}
         </div>
         <button class="text-link" data-action="send-unit" data-unit="${f(a.id)}" data-name="${f(a.name)}">
           ${P(l?"send":"copy",13)}

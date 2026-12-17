@@ -3215,15 +3215,13 @@ function renderFilesTab(): string {
       }
 
       <div class="finder-footer">
-        <div class="row" style="gap:10px">
+        <div class="finder-footer-info">
           ${
             canPackNb
-              ? `<span class="row" style="gap:6px;color:var(--green)">
+              ? `<span class="row" style="gap:6px;color:var(--green);min-width:0">
                    ${ico('shield', 14)}
-                   <span>隐私过滤已就绪：可直传 <span class="num">${d.notebooklm.directCount}</span> 源 (<span class="num">${d.notebooklm.totalMb}</span> MB)${(d.notebooklm.skippedPrivate || 0) > 0 ? `，已排除 ${d.notebooklm.skippedPrivate} 个隐私项` : '，已隔离 _private 与 [LOCAL]'}</span>
-                 </span>
-                 ${d.notebooklm.officeCount > 0 ? `<span class="badge amber num">另有 ${d.notebooklm.officeCount} 个 Office 文档建议转 PDF</span>` : ''}
-                 ${d.notebooklm.overLimit ? `<span class="badge amber">超过 50 源上限</span>` : ''}`
+                   <span style="overflow:hidden;text-overflow:ellipsis">隐私过滤已就绪：可直传 <span class="num">${d.notebooklm.directCount}</span> 源 (<span class="num">${d.notebooklm.totalMb}</span> MB)${(d.notebooklm.skippedPrivate || 0) > 0 ? `，已排除 ${d.notebooklm.skippedPrivate} 个隐私项` : '，已隔离 _private 与 [LOCAL]'}</span>
+                 </span>`
               : `<span class="muted">共 <span class="num">${totalLayerCount}</span> 项本地文件</span>`
           }
         </div>

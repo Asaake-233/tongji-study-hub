@@ -1057,10 +1057,16 @@ const html = `<!doctype html>
       .finder-layer-col { display: none; }
     }
     .finder-footer {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap;
       padding-top: 12px; border-top: 1px solid var(--border-section); font-size: 12px;
       margin-top: auto; flex-shrink: 0;
     }
+    .finder-footer-info {
+      display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .finder-footer-info > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .finder-footer .text-link { flex-shrink: 0; white-space: nowrap; }
 
     /* Workflows Scheme 1: Focus Stepper */
     .wf-bar {
